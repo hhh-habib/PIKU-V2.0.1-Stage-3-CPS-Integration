@@ -1,0 +1,145 @@
+#ifndef WEBDASHBOARD_H
+#define WEBDASHBOARD_H
+
+#include <Arduino.h>
+#include <Preferences.h>
+#include <WiFi.h>
+#include <WebServer.h>
+
+struct DashboardData {
+  float temperature = 0.0f;
+  float humidity = 0.0f;
+  int gasValue = 0;
+  int gasFilteredValue = 0;
+  float frontDistance = 0.0f;
+  bool distanceValid = false;
+  String ultrasonicState = "CLEAR_NO_ECHO";
+  unsigned long distanceSampleSequence = 0;
+  int servoAngle = 90;
+  String scanOrientation = "FRONT";
+  bool manualInspectionObstacle = false;
+  String manualInspectionOrientation = "NONE";
+  bool mq2Warmup = true;
+  bool flameDetected = false;
+  bool irObstacleDetected = false;
+  bool nearObstacleHazard = false;
+  String nearObstacleSource = "NONE";
+  bool ultrasonicWarning = false;
+  String motorState = "STOP";
+  String navigationDecision = "IDLE";
+  String gasStatus = "SAFE";
+  String safetyState = "SAFE";
+  String alarmReason = "NONE";
+  String alarmSoundState = "ENABLED";
+  String buzzerState = "OFF";
+  String controlMode = "AUTO";
+  String turnMode = "PIVOT";
+  String softApIp = "0.0.0.0";
+  String localHostname = "piku.local";
+  bool mdnsActive = false;
+  bool staConfigured = false;
+  String staSsid = "";
+  String staStatus = "NOT_CONFIGURED";
+  bool staConnected = false;
+  String staIp = "0.0.0.0";
+  int staRssi = 0;
+  int staSignalQuality = 0;
+};
+
+enum class ManualSensorHeadCommand {
+  None,
+  Left,
+  Front,
+  Right
+};
+
+class WebDashboard {
+public:
+  WebDashboard();
+  void begin(const char* ssid, const char* password, const char* staSsid = "", const char* staPassword = "");
+  void loop();
+  void setData(const DashboardData& data);
+  void setNavigationDecision(const String& decision);
+  void setControlMode(const String& mode);
+  void setTurnMode(const String& mode);
+  void setPendingCommand(const String& command);
+  String getControlMode() const;
+  String getTurnMode() const;
+  String getPendingCommand() const;
+  ManualSensorHeadCommand consumeManualSensorHeadCommand();
+  bool isAlarmEnabled() const;
+  bool isAlarmMuted() const;
+  bool consumeAlarmTestRequest();
+  unsigned long modeCommandCounter() const;
+  IPAddress localIP() const;
+
+private:
+  WebServer _server;
+  DashboardData _data;
+  bool _initialized;
+  Preferences _preferences;
+  enum class StaState {
+    NotConfigured,
+    Connecting,
+    Connected,
+    AuthFailed,
+    NoAp,
+    Disconnected,
+    Scanning
+  };
+  StaState _staState;
+  bool _staConfigured;
+  bool _staConnectStarted;
+  bool _scanStarted;
+  bool _lastStaConnected;
+  bool _mdnsStarted;
+  String _staSsid;
+  String _staPassword;
+  unsigned long _lastStaAttemptMs;
+  bool _alarmEnabled;
+  bool _alarmMuted;
+  bool _alarmTestRequested;
+  unsigned long _modeCommandCounter;
+  String _pendingCommand;
+  ManualSensorHeadCommand _pendingManualSensorHeadCommand;
+
+  void handleRoot();
+  void handleCss();
+  void handleJs();
+  void handleData();
+  void handleMode();
+  void handleTurnMode();
+  void handleCommand();
+  void handleSensorHead();
+  void handleAlarmEnable();
+  void handleAlarmMute();
+  void handleAlarmTest();
+  void handleWifiScan();
+  void handleWifiConnect();
+  void handleWifiForget();
+  void handleModeAuto();
+  void handleModeManual();
+  void handleControlForward();
+  void handleControlBackward();
+  void handleControlLeft();
+  void handleControlRight();
+  void handleControlStop();
+  void applyMode(const String& mode);
+  void applyTurnMode(const String& mode);
+  void applyCommand(const String& command);
+  void configureSta(const String& ssid, const String& password, bool persist);
+  void loadSavedStaCredentials(const char* fallbackSsid, const char* fallbackPassword);
+  void clearStaCredentials();
+  void updateWiFi();
+  void refreshWiFiTelemetry();
+  void beginStaAssociation();
+  void updateMdns(bool staConnected);
+  void setStaStateFromWiFiStatus();
+  const char* staStateName(StaState state) const;
+  void sendWifiScanJson();
+  int calculateSignalQuality(int rssi) const;
+  void sendOk();
+  void sendJson();
+};
+
+#endif
