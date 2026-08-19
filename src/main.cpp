@@ -540,6 +540,9 @@ void updateManualMode() {
         syncDashboardState("MANUAL");
         Serial.println("Manual fresh HC-SR04 forward stop.");
       }
+    } else if (snapshot.ultrasonicState == UltrasonicResultState::ClearNoEcho ||
+               snapshot.ultrasonicState == UltrasonicResultState::SensorFault) {
+      manualForwardBlockedByUltrasonic = false;
     }
   }
 

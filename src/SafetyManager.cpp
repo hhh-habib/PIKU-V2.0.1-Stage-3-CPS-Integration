@@ -203,7 +203,9 @@ void SafetyManager::updateUltrasonic(const SensorSnapshot& snapshot) {
     case UltrasonicResultState::SensorFault:
       _ultrasonicInvalid = true;
       _consecutiveInvalidDistance = RobotConfig::ULTRASONIC_WARNING_INVALID_COUNT;
-      _ultrasonicWarning = true;
+      // Preserve diagnostic telemetry without blocking motion. PIKU restricts
+      // forward travel on positive nearby-obstacle evidence, not missing range.
+      _ultrasonicWarning = false;
       break;
   }
 }

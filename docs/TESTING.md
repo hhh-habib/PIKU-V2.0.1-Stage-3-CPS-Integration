@@ -24,6 +24,8 @@ This document records the final reported functional prototype testing for the PI
 
 No reset was observed during the reported final testing.
 
+During subsequent prototype testing, the installed HC-SR04 successfully reported approximately 341.5 cm. This is an observed result, not calibrated metrology. At greater or poorly reflective distances, an ordinary timeout/no-return can occur and is intentionally non-blocking: nearby positive obstacle evidence remains the ultrasonic trigger for motion response while HC-SR04 and IR monitoring continue. The dashboard radar now plots a 300 cm visual range; valid measurements above 300 cm remain numerically unchanged and are clipped only at the plot boundary.
+
 ## Build verification
 
 The corrective publication copy was clean-build verified on 2026-08-19 with:
@@ -44,6 +46,8 @@ Result: **PASS**, with no compiler warnings.
 - Flash: 954,053 / 1,310,720 bytes (72.8%)
 
 Build verification did not upload or flash firmware. The clean command succeeded; PlatformIO then emitted a post-exit telemetry-cache permission traceback outside the project after reporting success. It did not affect cleaning or compilation.
+
+The 2026-08-20 ultrasonic/radar follow-up also passed a clean build with no compiler warnings: RAM 50,056 / 327,680 bytes (15.3%) and flash 954,133 / 1,310,720 bytes (72.8%). No firmware was uploaded.
 
 ## Corrective verification boundary
 

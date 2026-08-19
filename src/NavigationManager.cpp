@@ -208,7 +208,8 @@ bool NavigationManager::acquireFreshFrontDistance(float& distanceCm) {
   if (snapshot.ultrasonicState == UltrasonicResultState::DistanceValid) {
     return true;
   }
-  if (snapshot.ultrasonicState == UltrasonicResultState::ClearNoEcho) {
+  if (snapshot.ultrasonicState == UltrasonicResultState::ClearNoEcho ||
+      snapshot.ultrasonicState == UltrasonicResultState::SensorFault) {
     distanceCm = RobotConfig::ULTRASONIC_MAX_CM;
     return true;
   }
@@ -250,8 +251,7 @@ bool NavigationManager::driveForwardWithFreshGuard() {
         return true;
       }
       if (snapshot.distanceSampleSequence <= previousSequence ||
-          !snapshot.distanceFacingFront ||
-          snapshot.ultrasonicState == UltrasonicResultState::SensorFault) {
+          !snapshot.distanceFacingFront) {
         Serial.println("Ultrasonic sensor fault while moving forward. Holding position.");
         setState(NavigationState::InvalidStop, "ULTRASONIC_INVALID_STOP");
         _motors.stop();

@@ -947,6 +947,8 @@ let wifiScanTimer = null;
 let wifiScanInFlight = false;
 let sensorHeadRequestedOrientation = null;
 let sensorHeadRequestSequence = 0;
+const RADAR_MAX_CM = 300;
+const RADAR_RINGS_CM = [75, 150, 225, 300];
 
 function byId(id) {
   return document.getElementById(id);
@@ -1342,14 +1344,14 @@ function updateAlarmBanner(d) {
 }
 
 function angleToCanvas(angleDeg, distanceCm, cx, cy, radius) {
-  const clampedDistance = Math.max(0, Math.min(100, distanceCm));
-  const r = radius * (clampedDistance / 100);
+  const clampedDistance = Math.max(0, Math.min(RADAR_MAX_CM, distanceCm));
+  const r = radius * (clampedDistance / RADAR_MAX_CM);
   const theta = (180 - Math.max(0, Math.min(180, angleDeg))) * Math.PI / 180;
   return { x:cx + Math.cos(theta) * r, y:cy - Math.sin(theta) * r };
 }
 
 function rememberRadarSample(d) {
-  if (!d || !d.distanceValid || d.distance > 100 || d.distanceSampleSequence === lastDistanceSampleSequence) return;
+  if (!d || !d.distanceValid || d.distanceSampleSequence === lastDistanceSampleSequence) return;
   lastDistanceSampleSequence = d.distanceSampleSequence;
   const bucket = Math.round((d.servoAngle || 90) / 5) * 5;
   const now = Date.now();
@@ -1378,16 +1380,16 @@ function drawRadar(d) {
   ctx.clearRect(0, 0, w, h);
   ctx.strokeStyle = d.nearObstacleHazard ? '#ef4444' : '#155e75';
   ctx.lineWidth = d.nearObstacleHazard ? 3 : 1;
-  [25, 50, 75, 100].forEach(ring => {
+  RADAR_RINGS_CM.forEach(ring => {
     ctx.beginPath();
-    ctx.arc(cx, cy, radius * ring / 100, Math.PI, 0);
+    ctx.arc(cx, cy, radius * ring / RADAR_MAX_CM, Math.PI, 0);
     ctx.stroke();
     ctx.fillStyle = '#67e8f9';
     ctx.font = '10px Arial';
-    ctx.fillText(ring + 'cm', cx + radius * ring / 100 - 22, cy - 3);
+    ctx.fillText(ring + 'cm', cx + radius * ring / RADAR_MAX_CM - 22, cy - 3);
   });
   for (let angle = 0; angle <= 180; angle += 45) {
-    const point = angleToCanvas(angle, 100, cx, cy, radius);
+    const point = angleToCanvas(angle, RADAR_MAX_CM, cx, cy, radius);
     ctx.beginPath();
     ctx.moveTo(cx, cy);
     ctx.lineTo(point.x, point.y);
@@ -1405,7 +1407,7 @@ function drawRadar(d) {
     ctx.arc(point.x, point.y, sample.distance <= 7 ? 6 : 4, 0, Math.PI * 2);
     ctx.fill();
   });
-  const sweep = angleToCanvas(d.servoAngle || 90, 100, cx, cy, radius);
+  const sweep = angleToCanvas(d.servoAngle || 90, RADAR_MAX_CM, cx, cy, radius);
   ctx.strokeStyle = d.nearObstacleHazard ? '#f87171' : '#22d3ee';
   ctx.lineWidth = 2;
   ctx.beginPath();

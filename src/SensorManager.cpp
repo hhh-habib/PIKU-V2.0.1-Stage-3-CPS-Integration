@@ -168,9 +168,12 @@ void SensorManager::advanceDistanceSample(unsigned long nowUs) {
                              valid,
                              valid ? UltrasonicResultState::DistanceValid : UltrasonicResultState::ClearNoEcho);
       } else if (nowUs - ultrasonicStateStartedUs >= 30000UL) {
-        if (echoHighAtSampleStart || echoRiseCaptured) {
+        if (echoHighAtSampleStart) {
           finishAbnormalDistanceSample();
         } else {
+          // A rise without a fall inside the measurement window can be a
+          // legitimate reflection beyond useful range. Keep it non-blocking;
+          // a line that remains HIGH is detected at the next sample start.
           finishDistanceSample(-1.0f, false, UltrasonicResultState::ClearNoEcho);
         }
       }
