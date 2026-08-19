@@ -12,7 +12,7 @@
 
 ### Reproducibility and publication
 
-- Moved the SoftAP bootstrap password to ignored `include/Secrets.h` with tracked `include/Secrets.example.h`; the local credential was rotated without publication.
+- Moved the SoftAP bootstrap configuration into `include/Secrets.h`, retained `include/Secrets.example.h` as a safe reference/template, and later tracked the operational header so authorized fresh clones of the private competition/recovery repository are complete. The repository must not be made public without first reviewing, removing, or rotating private credentials.
 - Pinned the Espressif32 platform, Arduino framework package, and declared libraries in `platformio.ini`.
 - Preserved the permissive HC-SR04 clean no-echo/out-of-range policy and DHT22 last-known-value behavior, with their limitations documented.
 - Removed generated/editor/boilerplate material from the active repository and moved 18 firmware snapshots into an ignored, checksummed provenance archive.

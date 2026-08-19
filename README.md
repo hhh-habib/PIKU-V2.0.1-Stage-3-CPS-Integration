@@ -86,7 +86,7 @@ http://192.168.4.1/
 
 Home Wi-Fi can be scanned, configured, saved, reconnected, and cleared through the dashboard. Station credentials are stored at runtime using ESP32 Preferences. The compile-time Home Wi-Fi fallback values in `include/WiFiConfig.h` are intentionally empty.
 
-Do not hard-code personal Home Wi-Fi credentials. Configure them through the supported dashboard provisioning flow. For the SoftAP bootstrap values, copy `include/Secrets.example.h` to the ignored local file `include/Secrets.h`, then set a private password there. The active local password is never tracked. Earlier commits and preserved historical snapshots can retain the former bootstrap credential because history was intentionally not rewritten; treat historical access as sensitive. The dashboard uses unauthenticated HTTP, so operate it only on a trusted, supervised network and do not expose it to an untrusted LAN or the public Internet.
+Do not hard-code personal Home Wi-Fi credentials. Configure them through the supported dashboard provisioning flow. Because this repository is private and is the owner's competition/recovery source, `include/Secrets.h` is intentionally tracked with the operational SoftAP configuration used by the physically tested firmware. An authorized fresh clone already contains this file; `include/Secrets.example.h` remains only a safe reference/template. Never make the repository public without first reviewing, removing, or rotating private credentials. Earlier commits and preserved historical snapshots can retain the former bootstrap credential because history was intentionally not rewritten; treat historical access as sensitive. The dashboard uses unauthenticated HTTP, so operate it only on a trusted, supervised network and do not expose it to an untrusted LAN or the public Internet.
 
 ## 9. Software architecture and major classes
 
@@ -152,7 +152,7 @@ pio run --target clean
 pio run
 ```
 
-The Espressif32 platform, Arduino-ESP32 framework package, and all declared libraries are version-pinned in `platformio.ini` for reproducible resolution. Create the ignored `include/Secrets.h` from its example before building a fresh checkout.
+The Espressif32 platform, Arduino-ESP32 framework package, and all declared libraries are version-pinned in `platformio.ini` for reproducible resolution. An authorized fresh clone of this private repository already includes the tracked operational `include/Secrets.h`; it does not need to be recreated. `include/Secrets.example.h` is retained only as a safe reference/template.
 
 ## 13. Firmware upload instructions
 
@@ -205,7 +205,7 @@ Testing was functional prototype testing, not formal certification or calibrated
 `-- README.md             Project and operating documentation
 ```
 
-Generated builds, Git metadata, editor state, ignored local archives, credentials, and firmware binaries are excluded. Historical snapshots and recovered release documents are retained locally under ignored `archive/` paths with provenance records.
+Generated builds, Git metadata, editor state, ignored local archives, and firmware binaries are excluded. The operational `include/Secrets.h` is intentionally tracked only because this is the owner's private competition/recovery repository; review, remove, or rotate private credentials before any public release. Historical snapshots and recovered release documents are retained locally under ignored `archive/` paths with provenance records.
 
 ## 18. Future development direction
 
