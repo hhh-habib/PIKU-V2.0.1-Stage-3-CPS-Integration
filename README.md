@@ -11,10 +11,12 @@ The firmware targets controlled research, education, and prototype demonstration
 - Version: PIKU V2.0.1 Advanced
 - PlatformIO environment: `esp32doit-devkit-v1`
 - Framework: Arduino for ESP32
-- Status: physically tested in Manual and Auto modes
+- Status: prior Manual/Auto physical test record preserved; corrective firmware clean-build verified
 - Release branch: `main`
 
-The final project builds successfully without compiler warnings. See [docs/TESTING.md](docs/TESTING.md) for the recorded test scope and limitations.
+The finalized project builds successfully without compiler warnings. The corrective changes were not flashed or physically retested during repository finalization; see [docs/TESTING.md](docs/TESTING.md) for the exact distinction.
+
+Release provenance is intentionally non-destructive: annotated tag `v2.0.1` preserves the historical release, annotated tag `v2.0.1-advanced` identifies the audited Advanced baseline (`4432affa`), and current `main` contains the subsequent corrective finalization.
 
 ## 3. Major firmware capabilities
 
@@ -34,11 +36,11 @@ The final project builds successfully without compiler warnings. See [docs/TESTI
 
 ## 4. Manual and autonomous operating modes
 
-In `MANUAL`, dashboard commands are routed through `DriveCommandHandler` to `MotorController`. STOP remains immediate. Critical hazards block motion, and front obstacle checks reject unsafe forward movement.
+In `MANUAL`, dashboard commands are routed through `DriveCommandHandler` to `MotorController`. While a direction is held, the dashboard refreshes it every 250 ms. A firmware deadman stops motion if no refresh arrives for 750 ms, so a lost browser/network path cannot leave the last Manual command energized. Releasing a direction or pressing STOP still sends an explicit STOP. Critical hazards block motion, and front obstacle checks reject unsafe forward movement.
 
 When a drive command is requested while the ultrasonic head is facing sideways, the motors stay stopped, the head returns to FRONT, the existing 700 ms settling interval completes, and a fresh front sample is evaluated before the pending command is accepted or rejected.
 
-In `AUTO`, `NavigationManager` acquires front distance samples, advances when the route is clear, scans LEFT/FRONT/RIGHT when obstructed, selects a valid clearer route, and performs the established near-obstacle recovery sequence. Auto scanning and route decisions use the existing `ServoScanner` left/right semantics.
+In `AUTO`, `NavigationManager` acquires front distance samples, advances when the route is clear, scans LEFT/FRONT/RIGHT when obstructed, selects a valid clearer route, and performs the established near-obstacle recovery sequence. Dashboard STOP is available in every mode and promptly interrupts Auto forward, scan, reverse, turn, and settling operations. An Auto STOP remains latched until the operator deliberately issues another mode command. A Manual/Auto mode change also interrupts the active Auto sequence before any later step can re-energize the motors.
 
 ## 5. Manual LEFT / FRONT / RIGHT ultrasonic inspection
 
@@ -54,7 +56,7 @@ A valid sample at or below 7 cm produces a directional inspection warning and ac
 
 ## 6. Interactive ultrasonic radar
 
-The web dashboard renders the active scan orientation, logical servo angle, fresh distance samples, and short-lived radar points. LEFT, FRONT, and RIGHT presentation follows the logical inspection direction even though the Manual servo mounting requires mirrored physical actuation.
+The web dashboard renders the active scan orientation, logical servo angle, fresh distance samples, and short-lived radar points. In both Manual and Auto modes, LEFT, FRONT, and RIGHT presentation follows PIKU's physical perspective. The mechanically mirrored installation therefore maps physical servo commands separately from the logical radar angles; Auto route selection still uses the established physical scan mechanics.
 
 The radar consumes the existing `/data` telemetry stream; it does not control the servo directly.
 
@@ -70,6 +72,8 @@ The radar consumes the existing `/data` telemetry stream; it does not control th
 
 `SafetyManager` classifies caution, warning, near-obstacle, and critical states. Critical flame, high-risk gas, or critical-temperature hazards stop and block motion. Near front obstacles and ultrasonic warnings block unsafe forward movement according to the existing safety rules.
 
+The established HC-SR04 policy is deliberate: a clean timeout/no-echo result is treated as clear/out-of-range and permits motion, while malformed or otherwise abnormal acquisition states remain sensor faults. DHT22 read failures retain the last known temperature/humidity values; telemetry freshness is not presently validated, so retained environmental readings must not be mistaken for a fresh sample.
+
 Alarm truth is independent from sound control. Muting silences the physical/browser alarm output but does not clear hazard state, dashboard warnings, TFT warnings, or motor blocking.
 
 ## 8. SoftAP and Home Wi-Fi dashboard access
@@ -82,7 +86,7 @@ http://192.168.4.1/
 
 Home Wi-Fi can be scanned, configured, saved, reconnected, and cleared through the dashboard. Station credentials are stored at runtime using ESP32 Preferences. The compile-time Home Wi-Fi fallback values in `include/WiFiConfig.h` are intentionally empty.
 
-Do not hard-code personal Home Wi-Fi credentials. Configure them through the supported dashboard provisioning flow. The SoftAP bootstrap credential in `src/main.cpp` is a device default and should be changed or externalized before deployment outside a controlled environment.
+Do not hard-code personal Home Wi-Fi credentials. Configure them through the supported dashboard provisioning flow. For the SoftAP bootstrap values, copy `include/Secrets.example.h` to the ignored local file `include/Secrets.h`, then set a private password there. The active local password is never tracked. Earlier commits and preserved historical snapshots can retain the former bootstrap credential because history was intentionally not rewritten; treat historical access as sensitive. The dashboard uses unauthenticated HTTP, so operate it only on a trusted, supervised network and do not expose it to an untrusted LAN or the public Internet.
 
 ## 9. Software architecture and major classes
 
@@ -108,7 +112,7 @@ Do not hard-code personal Home Wi-Fi credentials. Configure them through the sup
 - MQ-2 gas sensor through a voltage divider
 - Digital flame sensor
 - Digital IR obstacle sensor
-- GPIO-driven buzzer
+- GPIO-driven active buzzer
 - ST7789 TFT display
 
 ## 11. GPIO overview
@@ -148,7 +152,7 @@ pio run --target clean
 pio run
 ```
 
-Dependencies are declared in `platformio.ini` and are resolved by PlatformIO.
+The Espressif32 platform, Arduino-ESP32 framework package, and all declared libraries are version-pinned in `platformio.ini` for reproducible resolution. Create the ignored `include/Secrets.h` from its example before building a fresh checkout.
 
 ## 13. Firmware upload instructions
 
@@ -175,7 +179,8 @@ The browser must remain connected to the robot's network path to receive telemet
 
 - Verify the GPIO map against the installed hardware before power-up.
 - Use the required voltage divider on the MQ-2 analog path.
-- Confirm the HC-SR04 echo signal is safe for the ESP32 input.
+- The physical-system diagram documents an HC-SR04 5 V-to-3.3 V echo divider, but the available physical record does not electrically verify its installation or ratio. Confirm the actual divider and GPIO34 voltage before power-up.
+- The installed buzzer is documented as active hardware; firmware drives it with simple ON/OFF alarm windows rather than a generated tone.
 - Tune the IR module physically for the installed chassis.
 - Keep grounds common and use a power arrangement suitable for motors, servo, sensors, and ESP32.
 - Keep a manual power cutoff available during motion tests.
@@ -183,9 +188,9 @@ The browser must remain connected to the robot's network path to receive telemet
 
 ## 16. Testing status
 
-The current build has been physically tested in both Manual and Auto modes, including motor control, autonomous navigation, servo scanning, three-direction Manual inspection, radar direction agreement, continuous 7 cm inspection alarms, recenter-before-driving safety, environmental warning paths, TFT presentation, buzzer operation, and SoftAP/Home Wi-Fi dashboard access.
+The Advanced baseline was reported physically tested in both Manual and Auto modes, including motor control, autonomous navigation, servo scanning, three-direction Manual inspection, radar direction agreement, continuous 7 cm inspection alarms, recenter-before-driving safety, environmental warning paths, TFT presentation, buzzer operation, and SoftAP/Home Wi-Fi dashboard access.
 
-Testing was functional prototype testing, not formal certification or calibrated performance validation. No reset was observed during the reported final test session.
+Testing was functional prototype testing, not formal certification or calibrated performance validation. No reset was observed during the reported final test session. The later deadman, Auto interruption, radar presentation, active-buzzer, credential, and dependency corrections passed a clean compile but were not uploaded or claimed as newly physically tested.
 
 ## 17. Repository structure
 
@@ -193,7 +198,6 @@ Testing was functional prototype testing, not formal certification or calibrated
 .
 |-- include/              Firmware headers and configuration
 |-- src/                  Firmware and compiled dashboard sources
-|-- lib/                  PlatformIO local-library directory
 |-- docs/TESTING.md       Final physical-test record
 |-- platformio.ini        Board, framework, and dependencies
 |-- CHANGELOG.md          Development history
@@ -201,15 +205,15 @@ Testing was functional prototype testing, not formal certification or calibrated
 `-- README.md             Project and operating documentation
 ```
 
-Generated builds, Git metadata, backups, editor state, archives, credentials, and firmware binaries are excluded.
+Generated builds, Git metadata, editor state, ignored local archives, credentials, and firmware binaries are excluded. Historical snapshots and recovered release documents are retained locally under ignored `archive/` paths with provenance records.
 
 ## 18. Future development direction
 
 - Calibrate MQ-2 response with the installed divider and target environment.
-- Update and validate the complete hardware schematic.
+- Electrically verify the installed HC-SR04 echo divider and update the physical record with measured values.
 - Evaluate optional ENA/ENB PWM using the reserved pins.
 - Add host-side tests for deterministic safety and navigation logic.
-- Externalize the SoftAP bootstrap credential for deployment workflows.
+- Add authenticated transport/control if the dashboard must ever operate beyond a trusted supervised network.
 - Expand documented environmental inspection experiments without overstating sensor accuracy.
 
 ## 19. Author and research role

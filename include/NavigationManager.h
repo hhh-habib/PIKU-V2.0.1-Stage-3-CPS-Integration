@@ -24,6 +24,7 @@ enum class NavigationState {
   NearObstacleScan,
   NearObstacleTurn,
   NearObstacleCooldown,
+  OperatorAbort,
   CriticalAbort
 };
 
@@ -63,9 +64,11 @@ private:
   NavigationState _state;
   unsigned long _lastNearRecoveryMs;
   bool _nearRecoveryLatched;
+  bool _operatorStopLatched;
+  unsigned long _operatorStopModeCommandCounter;
 
   void setState(NavigationState state, const String& decision);
-  void responsiveDelay(unsigned long durationMs);
+  bool responsiveDelay(unsigned long durationMs);
   float scanAt(int angle, const String& name);
   float readAndPublishDistance(const String& servoPos);
   bool acquireFreshFrontDistance(float& distanceCm);
@@ -73,6 +76,7 @@ private:
   void runObstacleAvoidance();
   void choosePathAndTurn(float left, float center, float right, bool nearRecovery);
   bool runNearObstacleRecovery();
+  bool abortIfOperatorRequested();
   bool abortIfCritical();
 };
 

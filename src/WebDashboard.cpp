@@ -50,6 +50,7 @@ WebDashboard::WebDashboard()
     _alarmMuted(false),
     _alarmTestRequested(false),
     _modeCommandCounter(0),
+    _lastCommandReceivedMs(0),
     _pendingManualSensorHeadCommand(ManualSensorHeadCommand::None) {}
 
 void WebDashboard::begin(const char* ssid, const char* password, const char* staSsid, const char* staPassword) {
@@ -163,6 +164,10 @@ bool WebDashboard::consumeAlarmTestRequest() {
 
 unsigned long WebDashboard::modeCommandCounter() const {
   return _modeCommandCounter;
+}
+
+unsigned long WebDashboard::lastCommandReceivedMs() const {
+  return _lastCommandReceivedMs;
 }
 
 IPAddress WebDashboard::localIP() const {
@@ -361,8 +366,11 @@ void WebDashboard::applyTurnMode(const String& mode) {
 }
 
 void WebDashboard::applyCommand(const String& command) {
-  if (_data.controlMode == "MANUAL") {
+  // STOP is an all-mode operator intervention. Directional commands remain
+  // Manual-only and continue through the existing command handler.
+  if (command == "STOP" || _data.controlMode == "MANUAL") {
     _pendingCommand = command;
+    _lastCommandReceivedMs = millis();
   }
 }
 

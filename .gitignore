@@ -14,6 +14,7 @@
 # Local backup material and archives
 backup/
 backups/
+archive/
 *.zip
 
 # Editor, assistant, and machine-local state
@@ -42,7 +43,9 @@ Desktop.ini
 .env.*
 !.env.example
 secrets.*
+!include/Secrets.example.h
 credentials.*
+include/Secrets.h
 *.pem
 *.key
 *.p12

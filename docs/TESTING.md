@@ -26,14 +26,30 @@ No reset was observed during the reported final testing.
 
 ## Build verification
 
-The isolated publication copy must pass:
+The corrective publication copy was clean-build verified on 2026-08-19 with:
 
 ```sh
 pio run --target clean
 pio run
 ```
 
-Build verification does not upload firmware.
+Result: **PASS**, with no compiler warnings.
+
+- PlatformIO Core: `6.1.19`
+- Platform: Espressif 32 `7.0.1`
+- Framework package: `framework-arduinoespressif32 3.20017.241212` (Arduino-ESP32 2.0.17 line)
+- Environment: `esp32doit-devkit-v1`
+- Libraries: ESP32Servo `3.2.1`, DHT sensor library `1.4.7`, Adafruit Unified Sensor `1.1.15`, Adafruit GFX `1.12.6`, Adafruit BusIO `1.17.4`, Adafruit ST7735/ST7789 `1.11.0`, and its resolved seesaw dependency `1.7.9`
+- RAM: 50,056 / 327,680 bytes (15.3%)
+- Flash: 954,053 / 1,310,720 bytes (72.8%)
+
+Build verification did not upload or flash firmware. The clean command succeeded; PlatformIO then emitted a post-exit telemetry-cache permission traceback outside the project after reporting success. It did not affect cleaning or compilation.
+
+## Corrective verification boundary
+
+Code-path review and the clean compile cover the Manual deadman, all-mode STOP intake, interruptible Auto sequences, logical Auto radar mapping, active-buzzer output, local secret handling, and dependency pins. These corrective changes were not physically exercised during this repository-only finalization, so the physical-test claims above apply to the previously reported Advanced baseline.
+
+The HC-SR04 clean no-echo/out-of-range behavior and DHT22 last-known-value behavior were deliberately preserved. The available physical documentation depicts an HC-SR04 echo divider and identifies an active buzzer, but does not provide electrical measurements that verify the installed divider ratio or GPIO34 voltage.
 
 ## Limitations
 
@@ -41,4 +57,7 @@ Build verification does not upload firmware.
 - MQ-2 readings remain raw/filtered ADC values and require application-specific calibration.
 - IR range depends on physical potentiometer adjustment and mounting.
 - Ultrasonic performance depends on target geometry, servo alignment, and the installed electrical interface.
+- A clean ultrasonic no-echo timeout is intentionally treated as clear/out-of-range; this is permissive behavior, not proof that the sensor path is healthy.
+- DHT22 read failures retain the last known values and do not presently expose freshness validation.
+- Dashboard commands use unauthenticated HTTP and are appropriate only for a trusted, supervised network.
 - The firmware and robot are not certified life-safety or industrial safety equipment.

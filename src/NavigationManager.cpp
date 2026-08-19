@@ -23,10 +23,15 @@ NavigationManager::NavigationManager(MotorController& motors,
     _warningCallback(warningCallback),
     _state(NavigationState::Idle),
     _lastNearRecoveryMs(0),
-    _nearRecoveryLatched(false) {
+    _nearRecoveryLatched(false),
+    _operatorStopLatched(false),
+    _operatorStopModeCommandCounter(0) {
 }
 
 void NavigationManager::updateAuto() {
+  if (abortIfOperatorRequested() || abortIfCritical()) {
+    return;
+  }
   resetRecoveryLatchIfClear();
 
   _motors.stop();
@@ -36,7 +41,7 @@ void NavigationManager::updateAuto() {
   bool frontTrusted = acquireFreshFrontDistance(front);
   const SensorSnapshot& snapshot = _sensors.snapshot();
 
-  if (abortIfCritical()) {
+  if (abortIfOperatorRequested() || abortIfCritical()) {
     return;
   }
 
@@ -86,6 +91,7 @@ const char* NavigationManager::stateName() const {
     case NavigationState::NearObstacleScan: return "NearObstacleScan";
     case NavigationState::NearObstacleTurn: return "NearObstacleTurn";
     case NavigationState::NearObstacleCooldown: return "NearObstacleCooldown";
+    case NavigationState::OperatorAbort: return "OperatorAbort";
     case NavigationState::CriticalAbort: return "CriticalAbort";
   }
   return "Unknown";
@@ -97,23 +103,26 @@ void NavigationManager::setState(NavigationState state, const String& decision) 
   _dashboard.setNavigationDecision(decision);
 }
 
-void NavigationManager::responsiveDelay(unsigned long durationMs) {
+bool NavigationManager::responsiveDelay(unsigned long durationMs) {
   unsigned long startMs = millis();
   while (millis() - startMs < durationMs) {
     _sensors.setDistanceFacingFront(_currentServoPosition == "FRONT");
     if (_serviceCallback != nullptr) {
       _serviceCallback();
     }
+    if (abortIfOperatorRequested() || abortIfCritical()) {
+      return true;
+    }
     delay(1);
   }
+  return false;
 }
 
 float NavigationManager::scanAt(int angle, const String& name) {
   _motors.stop();
   _currentServoPosition = name;
   _sensors.setDistanceFacingFront(name == "FRONT");
-  responsiveDelay(250);
-  if (abortIfCritical()) {
+  if (responsiveDelay(250)) {
     return -1;
   }
 
@@ -126,8 +135,7 @@ float NavigationManager::scanAt(int angle, const String& name) {
   } else {
     _servoScanner.writeAngle(angle);
   }
-  responsiveDelay(700);
-  if (abortIfCritical()) {
+  if (responsiveDelay(700)) {
     _servoScanner.detach();
     return -1;
   }
@@ -137,7 +145,9 @@ float NavigationManager::scanAt(int angle, const String& name) {
   const SensorSnapshot& snapshot = _sensors.snapshot();
 
   _servoScanner.detach();
-  responsiveDelay(250);
+  if (responsiveDelay(250)) {
+    return -1.0f;
+  }
 
   if (snapshot.distanceSampleSequence <= previousSequence) {
     return -1.0f;
@@ -162,6 +172,9 @@ float NavigationManager::readAndPublishDistance(const String& servoPos) {
     if (_safety.isCritical()) {
       break;
     }
+    if (abortIfOperatorRequested()) {
+      break;
+    }
     delay(1);
   }
 
@@ -177,8 +190,8 @@ bool NavigationManager::acquireFreshFrontDistance(float& distanceCm) {
   _currentServoPosition = "FRONT";
   _sensors.setDistanceFacingFront(true);
   _servoScanner.center();
-  responsiveDelay(120);
-  if (abortIfCritical()) {
+  if (responsiveDelay(120)) {
+    _servoScanner.detach();
     distanceCm = -1.0f;
     return false;
   }
@@ -203,6 +216,9 @@ bool NavigationManager::acquireFreshFrontDistance(float& distanceCm) {
 }
 
 bool NavigationManager::driveForwardWithFreshGuard() {
+  if (abortIfOperatorRequested() || abortIfCritical()) {
+    return true;
+  }
   Serial.println("Decision: FORWARD_STEP");
   setState(NavigationState::Forward, "FORWARD_STEP");
   _motors.forward();
@@ -211,7 +227,7 @@ bool NavigationManager::driveForwardWithFreshGuard() {
 
   while (_dashboard.getControlMode() == "AUTO" &&
          millis() - stepStartedMs < RobotConfig::AUTO_FORWARD_STEP_MS) {
-    if (abortIfCritical()) {
+    if (abortIfOperatorRequested() || abortIfCritical()) {
       _motors.stop();
       return true;
     }
@@ -229,7 +245,7 @@ bool NavigationManager::driveForwardWithFreshGuard() {
       float front = readAndPublishDistance("FRONT");
       const SensorSnapshot& snapshot = _sensors.snapshot();
 
-      if (abortIfCritical()) {
+      if (abortIfOperatorRequested() || abortIfCritical()) {
         _motors.stop();
         return true;
       }
@@ -260,9 +276,15 @@ bool NavigationManager::driveForwardWithFreshGuard() {
     if (_serviceCallback != nullptr) {
       _serviceCallback();
     }
+    if (abortIfOperatorRequested() || abortIfCritical()) {
+      return true;
+    }
     delay(1);
   }
 
+  if (abortIfOperatorRequested() || abortIfCritical()) {
+    return true;
+  }
   _motors.stop();
   setState(NavigationState::ScanFront, "STOP_SETTLE");
   responsiveDelay(RobotConfig::AUTO_STOP_SETTLE_MS);
@@ -270,36 +292,38 @@ bool NavigationManager::driveForwardWithFreshGuard() {
 }
 
 void NavigationManager::runObstacleAvoidance() {
-  if (abortIfCritical()) {
+  if (abortIfOperatorRequested() || abortIfCritical()) {
     return;
   }
 
   Serial.println("Obstacle detected. Moving backward.");
   setState(NavigationState::ObstacleReverse, "BACKWARD_RECOVERY");
   _motors.stop();
-  responsiveDelay(50);
+  if (responsiveDelay(50)) return;
   _motors.backward();
-  responsiveDelay(RobotConfig::AUTO_OBSTACLE_REVERSE_MS);
+  if (responsiveDelay(RobotConfig::AUTO_OBSTACLE_REVERSE_MS)) return;
   _motors.stop();
-  responsiveDelay(250);
-  if (abortIfCritical()) {
+  if (responsiveDelay(250)) return;
+  if (abortIfOperatorRequested() || abortIfCritical()) {
     return;
   }
 
   Serial.println("Scanning left, center, and right.");
   _state = NavigationState::ScanLeft;
   float left = scanAt(RobotConfig::LEFT_SCAN, "LEFT");
+  if (abortIfOperatorRequested() || abortIfCritical()) return;
   _state = NavigationState::ScanFront;
   float center = scanAt(RobotConfig::CENTER_SCAN, "FRONT");
+  if (abortIfOperatorRequested() || abortIfCritical()) return;
   _state = NavigationState::ScanRight;
   float right = scanAt(RobotConfig::RIGHT_SCAN, "RIGHT");
 
-  if (abortIfCritical()) {
+  if (abortIfOperatorRequested() || abortIfCritical()) {
     return;
   }
 
   _servoScanner.center();
-  responsiveDelay(400);
+  if (responsiveDelay(400)) return;
   _servoScanner.detach();
   choosePathAndTurn(left, center, right, false);
   responsiveDelay(300);
@@ -331,19 +355,22 @@ void NavigationManager::choosePathAndTurn(float left, float center, float right,
     setState(nearRecovery ? NavigationState::NearObstacleTurn : NavigationState::TurnLeft,
              nearRecovery ? "NEAR_TURN_LEFT" : "LEFT");
     _motors.leftTurn();
-    responsiveDelay(170);
+    if (responsiveDelay(170)) return;
     _motors.stop();
   } else {
     Serial.println("Decision: RIGHT");
     setState(nearRecovery ? NavigationState::NearObstacleTurn : NavigationState::TurnRight,
              nearRecovery ? "NEAR_TURN_RIGHT" : "RIGHT");
     _motors.rightTurn();
-    responsiveDelay(170);
+    if (responsiveDelay(170)) return;
     _motors.stop();
   }
 }
 
 bool NavigationManager::runNearObstacleRecovery() {
+  if (abortIfOperatorRequested() || abortIfCritical()) {
+    return true;
+  }
   unsigned long now = millis();
   if (_nearRecoveryLatched && _safety.isNearObstacleHazardActive()) {
     _motors.stop();
@@ -372,30 +399,31 @@ bool NavigationManager::runNearObstacleRecovery() {
   if (_publishCallback != nullptr) {
     _publishCallback(true);
   }
-  responsiveDelay(RobotConfig::IR_RECOVERY_SETTLE_MS);
-  if (abortIfCritical()) {
+  if (responsiveDelay(RobotConfig::IR_RECOVERY_SETTLE_MS)) return true;
+  if (abortIfOperatorRequested() || abortIfCritical()) {
     return true;
   }
 
   setState(NavigationState::NearObstacleReverse, "NEAR_REVERSE");
   _motors.backward();
-  responsiveDelay(RobotConfig::IR_RECOVERY_REVERSE_MS);
+  if (responsiveDelay(RobotConfig::IR_RECOVERY_REVERSE_MS)) return true;
   _motors.stop();
-  responsiveDelay(250);
-  if (abortIfCritical()) {
+  if (responsiveDelay(250)) return true;
+  if (abortIfOperatorRequested() || abortIfCritical()) {
     return true;
   }
 
   _state = NavigationState::NearObstacleScan;
   float left = scanAt(RobotConfig::LEFT_SCAN, "LEFT");
+  if (abortIfOperatorRequested() || abortIfCritical()) return true;
   _state = NavigationState::NearObstacleScan;
   float right = scanAt(RobotConfig::RIGHT_SCAN, "RIGHT");
-  if (abortIfCritical()) {
+  if (abortIfOperatorRequested() || abortIfCritical()) {
     return true;
   }
 
   _servoScanner.center();
-  responsiveDelay(400);
+  if (responsiveDelay(400)) return true;
   _servoScanner.detach();
 
   bool leftValid = left > 0;
@@ -406,19 +434,55 @@ bool NavigationManager::runNearObstacleRecovery() {
   } else if (leftValid && (!rightValid || left > right)) {
     setState(NavigationState::NearObstacleTurn, "NEAR_TURN_LEFT");
     _motors.leftTurn();
-    responsiveDelay(170);
+    if (responsiveDelay(170)) return true;
     _motors.stop();
   } else {
     setState(NavigationState::NearObstacleTurn, "NEAR_TURN_RIGHT");
     _motors.rightTurn();
-    responsiveDelay(170);
+    if (responsiveDelay(170)) return true;
     _motors.stop();
   }
 
-  responsiveDelay(300);
+  if (responsiveDelay(300)) return true;
   _safety.update(_sensors.snapshot());
   resetRecoveryLatchIfClear();
   return true;
+}
+
+bool NavigationManager::abortIfOperatorRequested() {
+  unsigned long modeCounter = _dashboard.modeCommandCounter();
+  if (_operatorStopLatched && modeCounter != _operatorStopModeCommandCounter) {
+    _operatorStopLatched = false;
+  }
+
+  if (_dashboard.getPendingCommand() == "STOP") {
+    _dashboard.setPendingCommand("");
+    _operatorStopLatched = true;
+    _operatorStopModeCommandCounter = modeCounter;
+    _motors.stop();
+    setState(NavigationState::OperatorAbort, "AUTO_OPERATOR_STOP");
+    if (_publishCallback != nullptr) {
+      _publishCallback(true);
+    }
+    return true;
+  }
+
+  if (_dashboard.getControlMode() != "AUTO") {
+    _motors.stop();
+    setState(NavigationState::OperatorAbort, "AUTO_MODE_CHANGE");
+    if (_publishCallback != nullptr) {
+      _publishCallback(true);
+    }
+    return true;
+  }
+
+  if (_operatorStopLatched) {
+    _motors.stop();
+    setState(NavigationState::OperatorAbort, "AUTO_OPERATOR_STOP");
+    return true;
+  }
+
+  return false;
 }
 
 bool NavigationManager::abortIfCritical() {
@@ -426,7 +490,8 @@ bool NavigationManager::abortIfCritical() {
     return false;
   }
 
-  _state = NavigationState::CriticalAbort;
+  _motors.stop();
+  setState(NavigationState::CriticalAbort, "SAFETY_STOP");
   if (_publishCallback != nullptr) {
     _publishCallback(true);
   }

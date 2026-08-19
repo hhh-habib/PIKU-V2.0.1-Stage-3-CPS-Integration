@@ -929,8 +929,11 @@ let highRiskTimer = null;
 let highRiskVibeTimer = null;
 let lastCautionBeep = 0;
 let activePress = false;
+let activeMove = null;
+let moveRefreshTimer = null;
 let releaseStopTimer = null;
 let minStopAt = 0;
+const MOVE_REFRESH_MS = 250;
 const scanSamples = [];
 let lastDistanceSampleSequence = 0;
 let latestData = null;
@@ -1001,25 +1004,37 @@ function requestSensorHead(orientation) {
     });
 }
 
+function clearMoveRefresh() {
+  if (moveRefreshTimer) clearInterval(moveRefreshTimer);
+  moveRefreshTimer = null;
+  activeMove = null;
+}
+
 function startMove(move) {
   if (mode !== 'MANUAL') return;
+  clearMoveRefresh();
   activePress = true;
+  activeMove = move;
   minStopAt = Date.now() + 140;
   if (releaseStopTimer) clearTimeout(releaseStopTimer);
   sendCmd(move);
+  moveRefreshTimer = setInterval(() => {
+    if (activePress && activeMove && mode === 'MANUAL') sendCmd(activeMove);
+  }, MOVE_REFRESH_MS);
 }
 
 function stopMove() {
   if (!activePress) return;
   activePress = false;
+  clearMoveRefresh();
   const wait = Math.max(0, minStopAt - Date.now());
   if (releaseStopTimer) clearTimeout(releaseStopTimer);
   releaseStopTimer = setTimeout(() => sendCmd('STOP'), wait);
 }
 
 function explicitStop() {
-  if (mode !== 'MANUAL') return;
   activePress = false;
+  clearMoveRefresh();
   if (releaseStopTimer) clearTimeout(releaseStopTimer);
   sendCmd('STOP');
 }
@@ -1030,6 +1045,10 @@ function updateModeButtons() {
   const dpad = byId('dpad');
   const turnButton = byId('turnModeBtn');
   const manualActive = mode === 'MANUAL';
+  if (!manualActive && activePress) {
+    activePress = false;
+    clearMoveRefresh();
+  }
   if (autoButton) autoButton.classList.toggle('active', mode === 'AUTO');
   if (manualButton) manualButton.classList.toggle('active', manualActive);
   if (dpad) dpad.classList.toggle('auto', !manualActive);
@@ -1039,13 +1058,13 @@ function updateModeButtons() {
   });
   const stopButton = byId('stopBtn');
   if (stopButton) {
-    stopButton.disabled = !manualActive;
-    stopButton.setAttribute('aria-disabled', manualActive ? 'false' : 'true');
+    stopButton.disabled = false;
+    stopButton.setAttribute('aria-disabled', 'false');
   }
   if (turnButton) turnButton.disabled = !manualActive;
   setText('controlAvailability', manualActive
-    ? 'Manual controls active. Releasing a direction sends STOP.'
-    : 'Manual controls and STOP are unavailable while AUTO mode is active.');
+    ? 'Manual controls active. Releasing a direction sends STOP; lost refreshes stop the robot.'
+    : 'Directional controls are unavailable in AUTO mode. STOP remains available.');
 }
 
 function updateSensorHeadControls(d) {

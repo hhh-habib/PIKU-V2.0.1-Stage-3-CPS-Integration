@@ -10,6 +10,7 @@
 #include "SafetyManager.h"
 #include "SensorManager.h"
 #include "ServoScanner.h"
+#include "Secrets.h"
 #include "WebDashboard.h"
 #include "WiFiConfig.h"
 
@@ -77,9 +78,11 @@ unsigned long lastManualGuardSequence = 0;
 float lastManualFrontDistance = -1;
 bool criticalStopLatched = false;
 bool manualForwardBlockedByUltrasonic = false;
+bool manualMovementActive = false;
 
 void stopMotors() {
   motors.stop();
+  manualMovementActive = false;
 }
 
 void forward() {
@@ -128,6 +131,14 @@ String getGasStatus(const SensorSnapshot& snapshot) {
   return "SAFE";
 }
 
+int logicalDashboardScanAngle(const String& orientation) {
+  // The installed servo is mechanically mirrored. Dashboard geometry uses
+  // 0 degrees on the left, 90 front, and 180 on the right.
+  if (orientation == "LEFT") return RobotConfig::RIGHT_SCAN;
+  if (orientation == "RIGHT") return RobotConfig::LEFT_SCAN;
+  return RobotConfig::CENTER_SCAN;
+}
+
 void holdManualServoForward() {
   servoScanner.center();
 }
@@ -152,7 +163,7 @@ void publishCurrentTelemetry(bool force) {
   String navigationStatus = dashboardData.navigationDecision.length() > 0 ? dashboardData.navigationDecision : motors.getStateName();
   int publishedServoAngle = controlMode == "MANUAL"
     ? manualLogicalInspectionAngle
-    : servoScanner.currentAngle();
+    : logicalDashboardScanAngle(currentServoPosition);
   dashboardPublisher.publishSensorReadings(currentServoPosition,
                                            publishedServoAngle,
                                            snapshot,
@@ -345,8 +356,21 @@ bool serviceLoop() {
   dashboard.loop();
   sensors.update();
   safety.update(sensors.snapshot());
+  bool manualDeadmanTriggered = false;
+  if (dashboard.getControlMode() == "MANUAL" &&
+      manualMovementActive &&
+      motors.getState() != MotorState::Stopped &&
+      millis() - dashboard.lastCommandReceivedMs() >= RobotConfig::MANUAL_COMMAND_TIMEOUT_MS) {
+    stopMotors();
+    manualMotorDisplayState = "STOP";
+    dashboard.setPendingCommand("");
+    dashboardData.navigationDecision = "MANUAL_DEADMAN_STOP";
+    syncDashboardState("MANUAL");
+    manualDeadmanTriggered = true;
+    Serial.println("Manual command timeout. Motors stopped.");
+  }
   bool manualInspectionChanged = updateManualInspectionWarning();
-  bool safetyChanged = safety.stateChanged() || manualInspectionChanged;
+  bool safetyChanged = safety.stateChanged() || manualInspectionChanged || manualDeadmanTriggered;
 
   buzzer.setEnabled(dashboard.isAlarmEnabled());
   buzzer.setMuted(dashboard.isAlarmMuted());
@@ -403,6 +427,16 @@ bool handleManualControl() {
     return false;
   }
 
+  if (command != "STOP" &&
+      millis() - dashboard.lastCommandReceivedMs() >= RobotConfig::MANUAL_COMMAND_TIMEOUT_MS) {
+    stopMotors();
+    manualMotorDisplayState = "STOP";
+    dashboard.setPendingCommand("");
+    dashboardData.navigationDecision = "MANUAL_STALE_COMMAND_STOP";
+    syncDashboardState("MANUAL");
+    return false;
+  }
+
   if (safety.blocksMotion() && command != "STOP") {
     stopMotors();
     manualMotorDisplayState = "STOP";
@@ -431,9 +465,15 @@ bool handleManualControl() {
   }
 
   String currentManualState = manualMotorDisplayState.length() > 0 ? manualMotorDisplayState : motors.getStateName();
+  if (command != "STOP") {
+    manualMovementActive = true;
+  }
   DriveCommandResult result = driveCommands.handleCommand(command, currentManualState, dashboard.getTurnMode());
 
   dashboard.setPendingCommand("");
+  if (command == "STOP") {
+    manualMovementActive = false;
+  }
   if (!result.executed) {
     return false;
   }
@@ -544,7 +584,10 @@ void setup() {
   responsiveDelay(700);
   servoScanner.detach();
 
-  dashboard.begin("PIKU_V2", "piku1234", WiFiConfig::HOME_WIFI_SSID, WiFiConfig::HOME_WIFI_PASSWORD);
+  dashboard.begin(PIKU_SOFTAP_SSID,
+                  PIKU_SOFTAP_PASSWORD,
+                  WiFiConfig::HOME_WIFI_SSID,
+                  WiFiConfig::HOME_WIFI_PASSWORD);
   dashboard.setControlMode("MANUAL");
   dashboard.setTurnMode("PIVOT");
   syncDashboardState("MANUAL");

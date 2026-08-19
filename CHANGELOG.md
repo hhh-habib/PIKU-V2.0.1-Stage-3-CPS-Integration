@@ -1,5 +1,24 @@
 # Changelog
 
+## Corrective finalization - 2026-08-19
+
+### Safety and control corrections
+
+- Added a 750 ms firmware Manual-drive deadman, refreshed by the dashboard every 250 ms while a direction is held.
+- Made operator STOP available in Auto and interruptible across forward, scan, reverse, turn, recovery, and settling paths; Auto STOP stays latched until a deliberate mode command.
+- Made mode changes abort an active Auto sequence before later motion steps can execute.
+- Corrected Auto radar presentation to report logical robot-left/robot-right directions while preserving established mirrored servo mechanics.
+- Configured the documented active buzzer for simple ON/OFF output while retaining existing alarm windows.
+
+### Reproducibility and publication
+
+- Moved the SoftAP bootstrap password to ignored `include/Secrets.h` with tracked `include/Secrets.example.h`; the local credential was rotated without publication.
+- Pinned the Espressif32 platform, Arduino framework package, and declared libraries in `platformio.ini`.
+- Preserved the permissive HC-SR04 clean no-echo/out-of-range policy and DHT22 last-known-value behavior, with their limitations documented.
+- Removed generated/editor/boilerplate material from the active repository and moved 18 firmware snapshots into an ignored, checksummed provenance archive.
+- Recovered historical software documentation from annotated tag `v2.0.1` into the ignored local archive.
+- Preserved `v2.0.1` as the historical release and `v2.0.1-advanced` as the audited Advanced baseline; corrective work follows the baseline on `main` without rewriting history.
+
 ## v2.0.1 - Enhanced Inspection, Safety and Obstacle Recovery Upgrade
 
 ### Added
@@ -30,6 +49,6 @@
 
 ### Documentation Notes
 
-- Repository identity finalized as `PIKU-V2.0.1-Firmware`.
-- Circuit diagram update is still pending.
-- Research paper update tasks are tracked separately in `docs/RESEARCH_PAPER_UPDATE_TODO.md`.
+- Repository identity is `PIKU-V2.0.1-Advanced-Firmware`.
+- The physical diagram documents an HC-SR04 echo divider, but installed ratio/voltage verification remains pending.
+- Earlier research-paper planning is preserved in the historical `v2.0.1` release record rather than presented as active-release work.

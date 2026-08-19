@@ -32,13 +32,10 @@ private:
   bool _enabled;
   bool _muted;
   bool _pinHigh;
-  bool _toneActive;
   unsigned long _patternStartMs;
-  unsigned long _lastToggleUs;
   unsigned long _testUntilMs;
 
   void setOutput(bool high);
-  void updateTone(unsigned int frequencyHz);
   BuzzerMode effectiveMode(unsigned long nowMs) const;
   bool patternOnWindow(unsigned long nowMs) const;
 };

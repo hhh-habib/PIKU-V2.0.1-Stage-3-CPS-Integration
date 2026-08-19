@@ -71,6 +71,7 @@ public:
   bool isAlarmMuted() const;
   bool consumeAlarmTestRequest();
   unsigned long modeCommandCounter() const;
+  unsigned long lastCommandReceivedMs() const;
   IPAddress localIP() const;
 
 private:
@@ -100,6 +101,7 @@ private:
   bool _alarmMuted;
   bool _alarmTestRequested;
   unsigned long _modeCommandCounter;
+  unsigned long _lastCommandReceivedMs;
   String _pendingCommand;
   ManualSensorHeadCommand _pendingManualSensorHeadCommand;
 

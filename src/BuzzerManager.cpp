@@ -6,9 +6,7 @@ BuzzerManager::BuzzerManager(int pin)
     _enabled(true),
     _muted(false),
     _pinHigh(false),
-    _toneActive(false),
     _patternStartMs(0),
-    _lastToggleUs(0),
     _testUntilMs(0) {
 }
 
@@ -24,8 +22,6 @@ void BuzzerManager::setMode(BuzzerMode mode) {
 
   _mode = mode;
   _patternStartMs = millis();
-  _lastToggleUs = micros();
-  _toneActive = false;
   setOutput(false);
 }
 
@@ -57,24 +53,15 @@ void BuzzerManager::setMuted(bool muted) {
 
 void BuzzerManager::requestTest(unsigned long durationMs) {
   _testUntilMs = millis() + durationMs;
-  _lastToggleUs = micros();
-  _toneActive = false;
   setOutput(false);
 }
 
 void BuzzerManager::update() {
   unsigned long nowMs = millis();
   BuzzerMode activeMode = effectiveMode(nowMs);
-  if (activeMode == BuzzerMode::Off || !patternOnWindow(nowMs)) {
-    if (_toneActive || _pinHigh) {
-      _toneActive = false;
-      setOutput(false);
-    }
-    return;
-  }
-
-  _toneActive = true;
-  updateTone(activeMode == BuzzerMode::Critical ? 2200 : (activeMode == BuzzerMode::Hazard ? 2000 : 1600));
+  // The installed device is an active buzzer. Preserve the established
+  // caution/hazard/critical windows and drive the module with simple ON/OFF.
+  setOutput(activeMode != BuzzerMode::Off && patternOnWindow(nowMs));
 }
 
 const char* BuzzerManager::modeName() const {
@@ -116,15 +103,6 @@ bool BuzzerManager::isTesting() const {
 void BuzzerManager::setOutput(bool high) {
   _pinHigh = high;
   digitalWrite(_pin, high ? HIGH : LOW);
-}
-
-void BuzzerManager::updateTone(unsigned int frequencyHz) {
-  unsigned long halfPeriodUs = 500000UL / frequencyHz;
-  unsigned long nowUs = micros();
-  if (nowUs - _lastToggleUs >= halfPeriodUs) {
-    _lastToggleUs = nowUs;
-    setOutput(!_pinHigh);
-  }
 }
 
 BuzzerMode BuzzerManager::effectiveMode(unsigned long nowMs) const {
