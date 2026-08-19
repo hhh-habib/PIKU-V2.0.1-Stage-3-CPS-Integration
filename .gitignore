@@ -44,8 +44,8 @@ Desktop.ini
 !.env.example
 secrets.*
 !include/Secrets.example.h
+!include/Secrets.h
 credentials.*
-include/Secrets.h
 *.pem
 *.key
 *.p12
