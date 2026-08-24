@@ -63,9 +63,9 @@ public:
   void setControlMode(const String& mode);
   void setTurnMode(const String& mode);
   void setPendingCommand(const String& command);
-  String getControlMode() const;
-  String getTurnMode() const;
-  String getPendingCommand() const;
+  const String& getControlMode() const;
+  const String& getTurnMode() const;
+  const String& getPendingCommand() const;
   ManualSensorHeadCommand consumeManualSensorHeadCommand();
   bool isAlarmEnabled() const;
   bool isAlarmMuted() const;
@@ -102,8 +102,23 @@ private:
   bool _alarmTestRequested;
   unsigned long _modeCommandCounter;
   unsigned long _lastCommandReceivedMs;
+  unsigned long _lastCommandSequence;
+  unsigned long _lastWiFiUpdateMs;
+  unsigned long _lastWiFiTelemetryMs;
   String _pendingCommand;
   ManualSensorHeadCommand _pendingManualSensorHeadCommand;
+  struct WiFiTelemetryCache {
+    String softApIp = "0.0.0.0";
+    String localHostname = "piku.local";
+    bool mdnsActive = false;
+    bool staConfigured = false;
+    String staSsid = "";
+    String staStatus = "NOT_CONFIGURED";
+    bool staConnected = false;
+    String staIp = "0.0.0.0";
+    int staRssi = 0;
+    int staSignalQuality = 0;
+  } _wifiTelemetry;
 
   void handleRoot();
   void handleCss();
@@ -128,12 +143,13 @@ private:
   void handleControlStop();
   void applyMode(const String& mode);
   void applyTurnMode(const String& mode);
-  void applyCommand(const String& command);
+  void applyCommand(const String& command, unsigned long sequence = 0, bool sequenced = false);
   void configureSta(const String& ssid, const String& password, bool persist);
   void loadSavedStaCredentials(const char* fallbackSsid, const char* fallbackPassword);
   void clearStaCredentials();
   void updateWiFi();
-  void refreshWiFiTelemetry();
+  void refreshWiFiTelemetry(bool force = false);
+  void applyCachedWiFiTelemetry();
   void beginStaAssociation();
   void updateMdns(bool staConnected);
   void setStaStateFromWiFiStatus();

@@ -354,6 +354,14 @@ bool updateManualSensorHeadOperation() {
 
 bool serviceLoop() {
   dashboard.loop();
+  // Apply the operator's fail-safe STOP before sensor, TFT, or telemetry work.
+  // Leave the command pending so the existing Manual/AUTO handlers retain
+  // their state updates and AUTO stop-latch behavior.
+  if (dashboard.getPendingCommand() == "STOP" &&
+      motors.getState() != MotorState::Stopped) {
+    stopMotors();
+    manualMotorDisplayState = "STOP";
+  }
   sensors.update();
   safety.update(sensors.snapshot());
   bool manualDeadmanTriggered = false;

@@ -1,5 +1,14 @@
 # Changelog
 
+## Communication responsiveness audit - 2026-08-25
+
+- Changed dashboard telemetry from 300 ms interval polling to response-driven 450 ms polling and removed drive-command-triggered telemetry requests.
+- Added coalesced, sequenced Manual command requests so STOP bypasses in-flight directions and stale directions cannot apply after a newer STOP.
+- Removed the 140 ms short-press release delay, prioritized pending STOP before sensor/TFT work, and preserved the 250 ms heartbeat plus 750 ms dead-man timeout.
+- Throttled cached Wi-Fi status/IP/RSSI processing to 1 second, serviced HTTP first, and disabled Wi-Fi modem sleep in favor of robot control responsiveness.
+- Reduced fast-loop `String` copies, retained all existing routes/features, and documented findings, request-rate calculations, build results, safety analysis, and physical tests in `docs/COMMUNICATION_LATENCY_AUDIT.md`.
+- Physically validated the optimized firmware on PIKU V2.0.1: dashboard control, movement commands, and STOP/release operated correctly; the previously problematic communication latency was not observed and no obvious regression was found in the tests performed.
+
 ## Corrective finalization - 2026-08-19
 
 ### Safety and control corrections

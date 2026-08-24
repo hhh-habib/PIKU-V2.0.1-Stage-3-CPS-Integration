@@ -51,15 +51,21 @@ WebDashboard::WebDashboard()
     _alarmTestRequested(false),
     _modeCommandCounter(0),
     _lastCommandReceivedMs(0),
+    _lastCommandSequence(0),
+    _lastWiFiUpdateMs(0),
+    _lastWiFiTelemetryMs(0),
     _pendingManualSensorHeadCommand(ManualSensorHeadCommand::None) {}
 
 void WebDashboard::begin(const char* ssid, const char* password, const char* staSsid, const char* staPassword) {
   loadSavedStaCredentials(staSsid, staPassword);
 
   WiFi.mode(_staConfigured ? WIFI_AP_STA : WIFI_AP);
+  // Motors dominate the robot power budget; disabling modem sleep favors
+  // predictable dashboard command latency over small ESP32 energy savings.
+  WiFi.setSleep(false);
   WiFi.softAP(ssid, password);
   delay(100);
-  refreshWiFiTelemetry();
+  refreshWiFiTelemetry(true);
 
   if (_staConfigured) {
     _staState = StaState::Connecting;
@@ -103,10 +109,10 @@ void WebDashboard::begin(const char* ssid, const char* password, const char* sta
 }
 
 void WebDashboard::loop() {
-  updateWiFi();
   if (_initialized) {
     _server.handleClient();
   }
+  updateWiFi();
 }
 
 void WebDashboard::setData(const DashboardData& data) {
@@ -130,15 +136,15 @@ void WebDashboard::setPendingCommand(const String& command) {
   _pendingCommand = command;
 }
 
-String WebDashboard::getControlMode() const {
+const String& WebDashboard::getControlMode() const {
   return _data.controlMode;
 }
 
-String WebDashboard::getTurnMode() const {
+const String& WebDashboard::getTurnMode() const {
   return _data.turnMode;
 }
 
-String WebDashboard::getPendingCommand() const {
+const String& WebDashboard::getPendingCommand() const {
   return _pendingCommand;
 }
 
@@ -242,7 +248,28 @@ void WebDashboard::handleCommand() {
     return;
   }
 
-  applyCommand(command);
+  bool sequenced = _server.hasArg("seq");
+  unsigned long sequence = 0;
+  if (sequenced) {
+    String sequenceText = _server.arg("seq");
+    if (sequenceText.length() == 0) {
+      _server.send(400, "text/plain", "ERR");
+      return;
+    }
+    for (unsigned int i = 0; i < sequenceText.length(); i++) {
+      if (!isDigit(sequenceText.charAt(i))) {
+        _server.send(400, "text/plain", "ERR");
+        return;
+      }
+    }
+    sequence = strtoul(sequenceText.c_str(), nullptr, 10);
+    if (sequence == 0) {
+      _server.send(400, "text/plain", "ERR");
+      return;
+    }
+  }
+
+  applyCommand(command, sequence, sequenced);
   sendOk();
 }
 
@@ -365,10 +392,28 @@ void WebDashboard::applyTurnMode(const String& mode) {
   _data.turnMode = mode;
 }
 
-void WebDashboard::applyCommand(const String& command) {
+void WebDashboard::applyCommand(const String& command, unsigned long sequence, bool sequenced) {
   // STOP is an all-mode operator intervention. Directional commands remain
   // Manual-only and continue through the existing command handler.
   if (command == "STOP" || _data.controlMode == "MANUAL") {
+    if (sequenced) {
+      // The browser assigns increasing sequence numbers. A STOP that reaches
+      // the ESP32 first therefore makes every older in-flight direction stale.
+      if (sequence <= _lastCommandSequence) {
+        // STOP is fail-safe and remains accepted even from a newly opened
+        // dashboard that has not synchronized the current sequence yet.
+        if (command != "STOP") {
+          return;
+        }
+      } else {
+        _lastCommandSequence = sequence;
+      }
+    } else {
+      _lastCommandSequence++;
+      if (_lastCommandSequence == 0) {
+        _lastCommandSequence = 1;
+      }
+    }
     _pendingCommand = command;
     _lastCommandReceivedMs = millis();
   }
@@ -381,7 +426,7 @@ void WebDashboard::configureSta(const String& ssid, const String& password, bool
   bool associationActive = _staState == StaState::Connecting || WiFi.status() == WL_CONNECTED;
 
   if (sameSsid && !passwordProvided && associationActive) {
-    refreshWiFiTelemetry();
+    refreshWiFiTelemetry(true);
     return;
   }
 
@@ -413,7 +458,7 @@ void WebDashboard::configureSta(const String& ssid, const String& password, bool
     _staConnectStarted = false;
     _lastStaAttemptMs = 0;
   }
-  refreshWiFiTelemetry();
+  refreshWiFiTelemetry(true);
 }
 
 void WebDashboard::loadSavedStaCredentials(const char* fallbackSsid, const char* fallbackPassword) {
@@ -452,13 +497,20 @@ void WebDashboard::clearStaCredentials() {
   updateMdns(false);
   WiFi.disconnect(false, true);
   WiFi.mode(WIFI_AP);
-  refreshWiFiTelemetry();
+  refreshWiFiTelemetry(true);
 }
 
 void WebDashboard::updateWiFi() {
+  unsigned long now = millis();
+  if (_lastWiFiUpdateMs != 0 &&
+      now - _lastWiFiUpdateMs < RobotConfig::WIFI_STATUS_INTERVAL_MS) {
+    return;
+  }
+  _lastWiFiUpdateMs = now;
+
   if (!_staConfigured) {
     _staState = StaState::NotConfigured;
-    refreshWiFiTelemetry();
+    refreshWiFiTelemetry(true);
     return;
   }
 
@@ -466,13 +518,12 @@ void WebDashboard::updateWiFi() {
   if (WiFi.status() == WL_CONNECTED) {
     _staConnectStarted = false;
     updateMdns(true);
-    refreshWiFiTelemetry();
+    refreshWiFiTelemetry(true);
     return;
   }
 
   updateMdns(false);
 
-  unsigned long now = millis();
   if (_lastStaAttemptMs == 0 || now - _lastStaAttemptMs >= RobotConfig::WIFI_STA_RETRY_MS) {
     if (WiFi.getMode() != WIFI_AP_STA) {
       WiFi.mode(WIFI_AP_STA);
@@ -482,27 +533,49 @@ void WebDashboard::updateWiFi() {
     _staConnectStarted = true;
     _lastStaAttemptMs = now;
   }
-  refreshWiFiTelemetry();
+  refreshWiFiTelemetry(true);
 }
 
-void WebDashboard::refreshWiFiTelemetry() {
-  _data.softApIp = WiFi.softAPIP().toString();
-  _data.localHostname = "piku.local";
-  _data.mdnsActive = _mdnsStarted && WiFi.status() == WL_CONNECTED;
-  _data.staConfigured = _staConfigured;
-  _data.staSsid = _staConfigured ? _staSsid : "";
-  setStaStateFromWiFiStatus();
-  _data.staStatus = staStateName(_staState);
-  _data.staConnected = _staConfigured && WiFi.status() == WL_CONNECTED;
-  if (_data.staConnected) {
-    _data.staIp = WiFi.localIP().toString();
-    _data.staRssi = WiFi.RSSI();
-    _data.staSignalQuality = calculateSignalQuality(_data.staRssi);
-  } else {
-    _data.staIp = "0.0.0.0";
-    _data.staRssi = 0;
-    _data.staSignalQuality = 0;
+void WebDashboard::refreshWiFiTelemetry(bool force) {
+  unsigned long now = millis();
+  if (!force && _lastWiFiTelemetryMs != 0 &&
+      now - _lastWiFiTelemetryMs < RobotConfig::WIFI_STATUS_INTERVAL_MS) {
+    applyCachedWiFiTelemetry();
+    return;
   }
+
+  _lastWiFiTelemetryMs = now;
+  _wifiTelemetry.softApIp = WiFi.softAPIP().toString();
+  _wifiTelemetry.localHostname = "piku.local";
+  _wifiTelemetry.mdnsActive = _mdnsStarted && WiFi.status() == WL_CONNECTED;
+  _wifiTelemetry.staConfigured = _staConfigured;
+  _wifiTelemetry.staSsid = _staConfigured ? _staSsid : "";
+  setStaStateFromWiFiStatus();
+  _wifiTelemetry.staStatus = staStateName(_staState);
+  _wifiTelemetry.staConnected = _staConfigured && WiFi.status() == WL_CONNECTED;
+  if (_wifiTelemetry.staConnected) {
+    _wifiTelemetry.staIp = WiFi.localIP().toString();
+    _wifiTelemetry.staRssi = WiFi.RSSI();
+    _wifiTelemetry.staSignalQuality = calculateSignalQuality(_wifiTelemetry.staRssi);
+  } else {
+    _wifiTelemetry.staIp = "0.0.0.0";
+    _wifiTelemetry.staRssi = 0;
+    _wifiTelemetry.staSignalQuality = 0;
+  }
+  applyCachedWiFiTelemetry();
+}
+
+void WebDashboard::applyCachedWiFiTelemetry() {
+  _data.softApIp = _wifiTelemetry.softApIp;
+  _data.localHostname = _wifiTelemetry.localHostname;
+  _data.mdnsActive = _wifiTelemetry.mdnsActive;
+  _data.staConfigured = _wifiTelemetry.staConfigured;
+  _data.staSsid = _wifiTelemetry.staSsid;
+  _data.staStatus = _wifiTelemetry.staStatus;
+  _data.staConnected = _wifiTelemetry.staConnected;
+  _data.staIp = _wifiTelemetry.staIp;
+  _data.staRssi = _wifiTelemetry.staRssi;
+  _data.staSignalQuality = _wifiTelemetry.staSignalQuality;
 }
 
 void WebDashboard::beginStaAssociation() {
@@ -595,7 +668,7 @@ void WebDashboard::sendWifiScanJson() {
       WiFi.scanDelete();
       _scanStarted = false;
     }
-    refreshWiFiTelemetry();
+    refreshWiFiTelemetry(true);
     _server.send(200, "application/json",
                  "{\"running\":false,\"blocked\":true,\"reason\":\"STA_CONNECTED\",\"networks\":[]}");
     return;
@@ -660,7 +733,7 @@ void WebDashboard::sendOk() {
 
 void WebDashboard::sendJson() {
   String json;
-  json.reserve(960);
+  json.reserve(1152);
   json = "{\"mode\":\"" + _data.controlMode + "\"" +
          ",\"turnMode\":\"" + _data.turnMode + "\"" +
          ",\"distance\":" + jsonFloat(_data.frontDistance, 1) +
@@ -688,6 +761,7 @@ void WebDashboard::sendJson() {
          ",\"buzzerState\":\"" + _data.buzzerState + "\"" +
          ",\"motorState\":\"" + _data.motorState + "\"" +
          ",\"navigationDecision\":\"" + _data.navigationDecision + "\"" +
+         ",\"commandSequence\":" + String(_lastCommandSequence) +
          ",\"softApIp\":\"" + _data.softApIp + "\"" +
          ",\"localHostname\":\"" + _data.localHostname + "\"" +
          ",\"mdnsActive\":" + jsonBool(_data.mdnsActive) +

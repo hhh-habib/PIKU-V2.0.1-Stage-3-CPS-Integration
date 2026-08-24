@@ -931,15 +931,19 @@ let lastCautionBeep = 0;
 let activePress = false;
 let activeMove = null;
 let moveRefreshTimer = null;
-let releaseStopTimer = null;
-let minStopAt = 0;
 const MOVE_REFRESH_MS = 250;
+const TELEMETRY_INTERVAL_MS = 450;
+let commandSequence = 0;
+let moveRequestInFlight = false;
+let stopRequestsInFlight = 0;
+let pendingMove = null;
 const scanSamples = [];
 let lastDistanceSampleSequence = 0;
 let latestData = null;
 let lastRadarDraw = 0;
 let dashboardInitialized = false;
 let telemetryTimer = null;
+let dataRequestPromise = null;
 let radarFrameStarted = false;
 let dataRequestInFlight = false;
 let lastTelemetrySuccess = 0;
@@ -979,7 +983,43 @@ function toggleTurnMode() {
 }
 
 function sendCmd(move) {
-  return fetch('/cmd?move=' + encodeURIComponent(move)).then(() => loadData()).catch(() => {});
+  if (move === 'STOP') {
+    // STOP bypasses a slow direction request. The higher sequence makes any
+    // older direction harmless if it reaches the ESP32 afterward.
+    pendingMove = null;
+    stopRequestsInFlight += 1;
+    return issueCmd(move)
+      .catch(() => {})
+      .then(() => {
+        stopRequestsInFlight -= 1;
+        flushMoveCommand();
+      });
+  }
+
+  // Keep only the newest unsent direction/heartbeat and never build a queue.
+  pendingMove = move;
+  flushMoveCommand();
+  return Promise.resolve();
+}
+
+function issueCmd(move) {
+  commandSequence += 1;
+  const query = '/cmd?move=' + encodeURIComponent(move) +
+    '&seq=' + encodeURIComponent(commandSequence);
+  return fetch(query);
+}
+
+function flushMoveCommand() {
+  if (moveRequestInFlight || stopRequestsInFlight > 0 || !pendingMove) return;
+  const move = pendingMove;
+  pendingMove = null;
+  moveRequestInFlight = true;
+  issueCmd(move)
+    .catch(() => {})
+    .then(() => {
+      moveRequestInFlight = false;
+      flushMoveCommand();
+    });
 }
 
 function requestSensorHead(orientation) {
@@ -1017,8 +1057,6 @@ function startMove(move) {
   clearMoveRefresh();
   activePress = true;
   activeMove = move;
-  minStopAt = Date.now() + 140;
-  if (releaseStopTimer) clearTimeout(releaseStopTimer);
   sendCmd(move);
   moveRefreshTimer = setInterval(() => {
     if (activePress && activeMove && mode === 'MANUAL') sendCmd(activeMove);
@@ -1029,15 +1067,12 @@ function stopMove() {
   if (!activePress) return;
   activePress = false;
   clearMoveRefresh();
-  const wait = Math.max(0, minStopAt - Date.now());
-  if (releaseStopTimer) clearTimeout(releaseStopTimer);
-  releaseStopTimer = setTimeout(() => sendCmd('STOP'), wait);
+  sendCmd('STOP');
 }
 
 function explicitStop() {
   activePress = false;
   clearMoveRefresh();
-  if (releaseStopTimer) clearTimeout(releaseStopTimer);
   sendCmd('STOP');
 }
 
@@ -1583,6 +1618,10 @@ function forgetWifi(event) {
 
 function renderTelemetry(d) {
   latestData = d;
+  const receivedCommandSequence = Number(d.commandSequence);
+  if (Number.isFinite(receivedCommandSequence)) {
+    commandSequence = Math.max(commandSequence, receivedCommandSequence);
+  }
   rememberRadarSample(d);
 
   const temperatureText = d.temperature === null ? '-- C' : d.temperature + ' C';
@@ -1665,10 +1704,14 @@ function updateConnectionState(state) {
 }
 
 function loadData() {
-  if (dataRequestInFlight) return Promise.resolve();
+  if (dataRequestInFlight) return dataRequestPromise || Promise.resolve();
+  if (telemetryTimer) {
+    clearTimeout(telemetryTimer);
+    telemetryTimer = null;
+  }
   dataRequestInFlight = true;
   if (!lastTelemetrySuccess) updateConnectionState('updating');
-  return fetch('/data')
+  dataRequestPromise = fetch('/data')
     .then(response => {
       if (!response.ok) throw new Error('Telemetry request failed');
       return response.json();
@@ -1684,7 +1727,13 @@ function loadData() {
     })
     .then(() => {
       dataRequestInFlight = false;
+      dataRequestPromise = null;
+      telemetryTimer = setTimeout(() => {
+        telemetryTimer = null;
+        loadData();
+      }, TELEMETRY_INTERVAL_MS);
     });
+  return dataRequestPromise;
 }
 
 function normalizedSectionName(value) {
@@ -1754,7 +1803,6 @@ function initializeDashboard() {
     radarFrameStarted = true;
     requestAnimationFrame(radarLoop);
   }
-  if (!telemetryTimer) telemetryTimer = setInterval(loadData, 300);
   loadData();
 }
 

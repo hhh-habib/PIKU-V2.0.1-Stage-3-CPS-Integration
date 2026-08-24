@@ -47,6 +47,7 @@ namespace RobotConfig {
   // Manual drive commands are refreshed by the dashboard every 250 ms.
   // Stop motion if three refresh periods are missed.
   static constexpr unsigned long MANUAL_COMMAND_TIMEOUT_MS = 750;
+  static constexpr unsigned long WIFI_STATUS_INTERVAL_MS = 1000;
   static constexpr unsigned long WIFI_STA_RETRY_MS = 15000;
   static constexpr unsigned long MQ2_WARMUP_MS = 30000;
   static constexpr unsigned long IR_RECOVERY_SETTLE_MS = 1000;
