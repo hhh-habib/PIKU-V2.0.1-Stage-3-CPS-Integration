@@ -50,9 +50,9 @@ Reported observations:
 
 No numerical latency samples, distribution, jitter, or packet-loss measurements were collected.
 
-## D. Full three-node CPS integration — PASS
+## FULL THREE-NODE CPS INTEGRATION — PHYSICAL PASS
 
-Reported architecture:
+Tested architecture (research-lead reported):
 
 ```text
 realme2pro
@@ -65,17 +65,24 @@ realme2pro
 
 Reported observations:
 
-- All three nodes connected simultaneously.
-- Both robots appeared ONLINE in `/cps`.
+- All three nodes connected to the shared `realme2pro` network.
+- PIKU V2.0.1 was ONLINE.
+- PIKU 2.1 Rev A was ONLINE.
+- Registration was successful.
+- Node V1 `/cps` displayed both robots.
 - PIKU V2.0.1 telemetry was available.
 - PIKU 2.1 Rev A telemetry was available.
-- Both robots accepted control from `/cps`.
-- MANUAL control, AUTO operation, and STOP operated.
-- Both robots retained independent local operation.
-- PIKU V2.0.1 retained its own SoftAP and STA access.
-- PIKU 2.1 Rev A retained its own SoftAP and STA access.
-- Node V1 provided centralized coordination.
+- Both robots were controlled successfully through `/cps`.
+- MANUAL was tested successfully.
+- AUTO was tested successfully while remaining locally executed on each robot.
+- STOP was tested successfully while remaining locally enforced.
+- PIKU V2.0.1's own SoftAP remained usable.
+- PIKU V2.0.1's own STA path remained usable.
+- PIKU 2.1 Rev A's standalone access and operation paths remained usable.
 - No abnormal crash or reboot was observed during the reported integration session.
+- Responsiveness was observed as very good qualitatively.
+
+The responsiveness statement is a qualitative observation only. No instrumented control-latency samples, latency distribution, jitter, packet-loss series, or formal response-time bound was measured in this session.
 
 ## Preserved architecture
 
@@ -90,7 +97,7 @@ The reported tests support a functional prototype integration result. They do no
 - Calibrated MQ-2 gas concentration in ppm
 - Calibrated ultrasonic accuracy
 - Industrial or life-safety certification
-- Automatic Wi-Fi/nRF failover
+- An alternate-radio subsystem or automatic wireless failover
 - SLAM, odometry, mapping, or global localization
 - Long-duration reliability or multi-trial statistical confidence
 

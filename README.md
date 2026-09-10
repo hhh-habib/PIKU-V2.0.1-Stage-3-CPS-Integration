@@ -6,6 +6,21 @@ This Stage 3 firmware preserves the robot's standalone MANUAL and AUTO capabilit
 
 The research lead reported successful standalone, two-node, realme2pro, and full three-node physical validation on 11 September 2026. These were functional prototype observations, not instrumented latency, RF, accuracy, or reliability measurements.
 
+## Study this repository
+
+- [Software explanation](SOFTWARE_EXPLANATION.md) — a beginner-friendly guide to the robot, its standalone operation, and Stage 3 CPS integration.
+- [Software algorithms](SOFTWARE_ALGORITHMS.md) — source-verified explanations and pseudocode for boot, MANUAL, AUTO, sensing, safety, telemetry, Wi-Fi, registration, CORS, and recovery.
+- [Architecture diagrams](ARCHITECTURE_DIAGRAM.md) — Mermaid views of the internal firmware, control paths, networks, three-node platform, repository relationships, and research roadmap.
+- [Stage 3 CPS physical validation](docs/STAGE3_CPS_PHYSICAL_VALIDATION.md) — the preserved evidence category, tested architectures, reported physical PASS, and scientific limits.
+
+## How this repository fits into the CPS platform
+
+- **PIKU V2.0.1 Stage 3** is the standalone-capable mobile CPS agent documented in this repository.
+- **CPS Node V1 Stage 4** provides fixed sensing, peer coordination, and the centralized `/cps` dashboard.
+- **PIKU 2.1 Stage 4** is the advanced standalone-capable mobile CPS agent.
+
+Together, CPS Node V1, PIKU V2.0.1, and PIKU 2.1 form the research-lead-reported, physically validated three-node IUB-IRCPS platform. Shared Wi-Fi provides centralized visibility and control, while both robots retain their local sensing, safety, MANUAL/AUTO behavior, STOP, SoftAP, and direct operation paths.
+
 ## 1. What this repository is
 
 This repository is the final ESP32 firmware source for PIKU V2.0.1 Stage 3 CPS Integration. It contains the robot-control firmware, embedded web dashboard, local network services, Node V1 compatibility layer, tests, and physical-validation record.
@@ -217,6 +232,8 @@ All related URLs and private visibility were verified before publication.
 |-- tests/                      Focused static regression tests
 |-- README.md                   Project overview and research context
 |-- SOFTWARE_EXPLANATION.md     Beginner-friendly software guide
+|-- SOFTWARE_ALGORITHMS.md      Source-verified algorithm guide and pseudocode
+|-- ARCHITECTURE_DIAGRAM.md     Mermaid architecture and roadmap diagrams
 |-- CHANGELOG.md                Development and validation history
 |-- AGENTS.md                   Local research-continuity instructions
 |-- platformio.ini              Pinned build configuration
@@ -249,13 +266,13 @@ The private repository intentionally preserves the operational `include/Secrets.
 - No calibrated MQ-2 ppm result
 - No industrial certification or safety rating
 - No authenticated or encrypted control transport
-- No automatic Wi-Fi/nRF failover
+- No alternate-radio subsystem or automatic wireless failover
 - No SLAM, mapping, odometry, or global localization
 - No multi-operator control arbitration
 
 Use the HTTP dashboard only on a trusted, supervised local network.
 
-## 20. CPS Research Roadmap
+## CPS Research Roadmap
 
 ```text
 PIKU V1
@@ -275,7 +292,7 @@ PIKU 2.1 Stage 4
 
 CURRENT MILESTONE
 Node V1 + PIKU V2.0.1 + PIKU 2.1
-  -> research-lead-reported physical validation of a three-node distributed CPS
+  -> research-lead-reported physical PASS for a three-node distributed CPS
 
 FUTURE RESEARCH
   -> stronger localization
