@@ -4,6 +4,8 @@
 #include <DHT.h>
 
 namespace RobotConfig {
+  static constexpr const char* NODE_ID = "PIKU_2_0_1";
+
   static constexpr int TFT_WIDTH = 240;
   static constexpr int TFT_HEIGHT = 240;
 
@@ -49,6 +51,12 @@ namespace RobotConfig {
   static constexpr unsigned long MANUAL_COMMAND_TIMEOUT_MS = 750;
   static constexpr unsigned long WIFI_STATUS_INTERVAL_MS = 1000;
   static constexpr unsigned long WIFI_STA_RETRY_MS = 15000;
+  static constexpr unsigned long COORDINATOR_REGISTRATION_INTERVAL_MS = 8000;
+  static constexpr unsigned long COORDINATOR_MDNS_TIMEOUT_MS = 250;
+  static constexpr unsigned long COORDINATOR_CONNECT_TIMEOUT_MS = 200;
+  static constexpr unsigned long COORDINATOR_RESPONSE_TIMEOUT_MS = 350;
+  static constexpr unsigned long COORDINATOR_TASK_POLL_MS = 100;
+  static constexpr uint32_t COORDINATOR_TASK_STACK_BYTES = 4096;
   static constexpr unsigned long MQ2_WARMUP_MS = 30000;
   static constexpr unsigned long IR_RECOVERY_SETTLE_MS = 1000;
   static constexpr unsigned long IR_RECOVERY_REVERSE_MS = 220;

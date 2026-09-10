@@ -1,225 +1,302 @@
-# PIKU V2.0.1 Advanced Firmware
+# PIKU V2.0.1 — Stage 3 CPS Integration
 
-## 1. Project overview
+PIKU V2.0.1 is a mobile environmental inspection and autonomous robotics agent within the IUB-IRCPS distributed cyber-physical systems research platform.
 
-PIKU is a developing cyber-physical environmental inspection robotic platform. This repository contains the ESP32 firmware that coordinates locomotion, autonomous obstacle handling, directed ultrasonic inspection, environmental sensing, local visualization, alarms, and browser-based operation.
+This Stage 3 firmware preserves the robot's standalone MANUAL and AUTO capabilities while adding shared-Wi-Fi integration with CPS Node V1 for centralized telemetry, peer registration, coordinated visibility, and control through the `/cps` dashboard. PIKU remains usable independently when Node V1 is unavailable.
 
-The firmware targets controlled research, education, and prototype demonstrations. It is not a certified industrial, fire, gas, or life-safety system.
+The research lead reported successful standalone, two-node, realme2pro, and full three-node physical validation on 11 September 2026. These were functional prototype observations, not instrumented latency, RF, accuracy, or reliability measurements.
 
-## 2. Current version and status
+## 1. What this repository is
 
-- Version: PIKU V2.0.1 Advanced
-- PlatformIO environment: `esp32doit-devkit-v1`
+This repository is the final ESP32 firmware source for PIKU V2.0.1 Stage 3 CPS Integration. It contains the robot-control firmware, embedded web dashboard, local network services, Node V1 compatibility layer, tests, and physical-validation record.
+
+- Target: ESP32 DOIT DevKit V1
 - Framework: Arduino for ESP32
-- Status: prior Manual/Auto physical test record preserved; corrective firmware clean-build verified
-- Release branch: `main`
+- Build system: PlatformIO
+- Stable CPS identity: `PIKU_2_0_1`
+- Final branch: `master`
+- Final tag: `v2.0.1-stage3-cps-final`
 
-The finalized project builds successfully without compiler warnings. The corrective changes were not flashed or physically retested during repository finalization; see [docs/TESTING.md](docs/TESTING.md) for the exact distinction.
+The system is a supervised research prototype. It is not certified industrial, fire, gas, or life-safety equipment.
 
-Release provenance is intentionally non-destructive: annotated tag `v2.0.1` preserves the historical release, annotated tag `v2.0.1-advanced` identifies the audited Advanced baseline (`4432affa`), and current `main` contains the subsequent corrective finalization.
+## 2. Research context
 
-## 3. Major firmware capabilities
+IUB-IRCPS explores local, distributed sensing and autonomous robotics. The current platform combines a fixed coordinator with two independently capable mobile robots. Each robot keeps local sensing, safety, and autonomy; the coordinator adds shared visibility and operator control.
 
-- Manual and autonomous drive modes
-- L298N four-input motor direction control
-- Pivot and spin turning modes
-- Servo-mounted HC-SR04 ultrasonic scanning
-- Manual LEFT, FRONT, and RIGHT inspection
-- Interactive browser radar and live telemetry
-- DHT22 temperature and humidity monitoring
-- MQ-2 filtered gas monitoring with warm-up state
-- Flame and close-range IR obstacle inputs
-- Physical buzzer, TFT alerts, and browser warnings
-- SoftAP dashboard plus Home Wi-Fi station operation
-- Central safety classification and motion blocking
-- Autonomous obstacle scanning, route selection, and recovery
+## 3. System role
 
-## 4. Manual and autonomous operating modes
+PIKU V2.0.1 contributes:
 
-In `MANUAL`, dashboard commands are routed through `DriveCommandHandler` to `MotorController`. While a direction is held, the dashboard refreshes it every 250 ms. A firmware deadman stops motion if no refresh arrives for 750 ms, so a lost browser/network path cannot leave the last Manual command energized. Releasing a direction or pressing STOP still sends an explicit STOP. Critical hazards block motion, and front obstacle checks reject unsafe forward movement.
+- Mobile environmental inspection
+- Manual and autonomous motion
+- Local obstacle sensing and avoidance
+- Local safety classification and STOP handling
+- A directly reachable SoftAP dashboard
+- Shared-Wi-Fi telemetry and control
+- Periodic discovery and registration with CPS Node V1
 
-When a drive command is requested while the ultrasonic head is facing sideways, the motors stay stopped, the head returns to FRONT, the existing 700 ms settling interval completes, and a fresh front sample is evaluated before the pending command is accepted or rejected.
+Node V1 is optional for robot operation. Losing the coordinator does not disable boot, SoftAP, MANUAL, AUTO, sensing, safety, or STOP.
 
-In `AUTO`, `NavigationManager` acquires front distance samples, advances when the route is clear, scans LEFT/FRONT/RIGHT when obstructed, selects a valid clearer route, and performs the established near-obstacle recovery sequence. Dashboard STOP is available in every mode and promptly interrupts Auto forward, scan, reverse, turn, and settling operations. An Auto STOP remains latched until the operator deliberately issues another mode command. A Manual/Auto mode change also interrupts the active Auto sequence before any later step can re-energize the motors.
+## 4. Standalone robot capabilities
 
-## 5. Manual LEFT / FRONT / RIGHT ultrasonic inspection
+- MANUAL drive with a 250 ms command refresh and 750 ms firmware deadman
+- AUTO navigation with obstacle scanning, route selection, and recovery
+- Servo-mounted LEFT, FRONT, and RIGHT ultrasonic inspection
+- HC-SR04 short-range obstacle/range sensing
+- DHT22 temperature and humidity reporting
+- MQ-2 qualitative gas, smoke, and combustible-risk indication
+- Flame and reflective IR proximity inputs
+- TFT telemetry and warnings
+- Physical buzzer alarms
+- Local embedded browser dashboard
 
-The Manual sensor-head controls use logical directions from PIKU's own forward-facing perspective:
+## 5. Stage 3 CPS integration
 
-- LOOK LEFT inspects PIKU's physical left side.
-- LOOK FRONT centers the head.
-- LOOK RIGHT inspects PIKU's physical right side.
+Stage 3 adds a narrow compatibility layer around the existing robot:
 
-Each operation stops the drive motors, moves the existing servo, waits for settling, requests a fresh ultrasonic sample, and publishes a confirmed inspection orientation. The mechanically mirrored Manual installation keeps physical servo actuation separate from the logical direction used by the dashboard, radar, and warning text.
+- Stable `/ping` identity
+- Periodic Node V1 peer registration
+- Legacy and shared-router coordinator discovery
+- Exact-origin CORS for coordinator browser access
+- DHCP support for arbitrary routers and hotspots
+- Candidate-to-last-known-good Wi-Fi persistence
 
-A valid sample at or below 7 cm produces a directional inspection warning and activates the physical hazard buzzer. Side inspection warnings remain separate from Auto navigation and are not classified as front obstacles.
+The motor, navigation, sensor, safety, servo, and dashboard behavior remain locally owned by PIKU.
 
-## 6. Interactive ultrasonic radar
+## 6. System architecture
 
-The web dashboard renders the active scan orientation, logical servo angle, fresh distance samples, and short-lived radar points. In both Manual and Auto modes, LEFT, FRONT, and RIGHT presentation follows PIKU's physical perspective. The mechanically mirrored installation therefore maps physical servo commands separately from the logical radar angles; Auto route selection still uses the established physical scan mechanics.
+```text
+                    realme2pro / local Wi-Fi
+                             |
+          +------------------+------------------+
+          |                  |                  |
+     CPS Node V1        PIKU V2.0.1       PIKU 2.1 Rev A
+     Coordinator        Mobile Agent       Mobile Agent
+          |
+          +---- /cps centralized dashboard
+          |
+          +---- peer health / endpoints / telemetry
 
-The radar consumes the existing `/data` telemetry stream; it does not control the servo directly.
+     Both mobile robots retain local autonomous operation.
+     Node V1 adds coordination; it does not replace autonomy.
+```
 
-## 7. Environmental and safety monitoring
+## 7. Communication architecture
 
-`SensorManager` schedules and caches:
+PIKU serves local HTTP endpoints from both its SoftAP and, when connected, its STA address. Node V1 learns the PIKU address from periodic registration and uses PIKU's existing HTTP telemetry and control endpoints.
 
-- HC-SR04 ultrasonic distance
-- DHT22 temperature and humidity
-- MQ-2 raw and filtered ADC values
-- Flame sensor state
-- IR obstacle state
+Registration and coordinator discovery run in an optional, low-priority core-0 task with bounded DNS and TCP waits. Registration failure does not reconnect Wi-Fi, change mode, create a movement command, or disable the local dashboard.
 
-`SafetyManager` classifies caution, warning, near-obstacle, and critical states. Critical flame, high-risk gas, or critical-temperature hazards stop and block motion. Near front obstacles and ultrasonic warnings block unsafe forward movement according to the existing safety rules.
+No cloud service is used.
 
-The established HC-SR04 policy is deliberate: a clean timeout/no-echo result is treated as clear/out-of-range and permits motion, while malformed or otherwise abnormal acquisition states remain sensor faults. DHT22 read failures retain the last known temperature/humidity values; telemetry freshness is not presently validated, so retained environmental readings must not be mistaken for a fresh sample.
+## 8. Wi-Fi, SoftAP, and STA
 
-Alarm truth is independent from sound control. Muting silences the physical/browser alarm output but does not clear hazard state, dashboard warnings, TFT warnings, or motor blocking.
+### PIKU SoftAP
 
-## 8. SoftAP and Home Wi-Fi dashboard access
-
-The ESP32 starts its local SoftAP and serves the dashboard directly. Connect to the configured PIKU access point, then open:
+PIKU always starts its own access point and dashboard:
 
 ```text
 http://192.168.4.1/
 ```
 
-Home Wi-Fi can be scanned, configured, saved, reconnected, and cleared through the dashboard. Station credentials are stored at runtime using ESP32 Preferences. The compile-time Home Wi-Fi fallback values in `include/WiFiConfig.h` are intentionally empty.
+### Legacy IUB-IRCPS network
 
-Do not hard-code personal Home Wi-Fi credentials. Configure them through the supported dashboard provisioning flow. Because this repository is private and is the owner's competition/recovery source, `include/Secrets.h` is intentionally tracked with the operational SoftAP configuration used by the physically tested firmware. An authorized fresh clone already contains this file; `include/Secrets.example.h` remains only a safe reference/template. Never make the repository public without first reviewing, removing, or rotating private credentials. Earlier commits and preserved historical snapshots can retain the former bootstrap credential because history was intentionally not rewritten; treat historical access as sensitive. The dashboard uses unauthenticated HTTP, so operate it only on a trusted, supervised network and do not expose it to an untrusted LAN or the public Internet.
+- CPS Node V1: `192.168.10.1`
+- PIKU V2.0.1: `192.168.10.21`
+- Subnet: `255.255.255.0`
 
-## 9. Software architecture and major classes
+The static `.21` address is used only when the saved SSID is `IUB-IRCPS`.
 
-- `main.cpp`: top-level setup, service loop, Manual coordination, telemetry, and mode transitions
-- `NavigationManager`: Auto navigation, scanning, obstacle recovery, and route selection
-- `MotorController`: L298N motor direction and motor-state ownership
-- `DriveCommandHandler`: Manual command validation and dispatch
-- `ServoScanner`: the single servo abstraction for center/left/right/arbitrary positioning
-- `SensorManager`: scheduled sensing and coherent sensor snapshots
-- `SafetyManager`: hazard classification and motion-blocking decisions
-- `BuzzerManager`: non-blocking physical alarm patterns and mute/test behavior
-- `DisplayManager`: ST7789 telemetry and warning presentation
-- `DashboardPublisher`: telemetry synchronization for dashboard, TFT, and serial output
-- `WebDashboard`: SoftAP/station networking, HTTP routes, JSON telemetry, provisioning, and command intake
-- `WebDashboardAssets`: compiled dashboard HTML, CSS, JavaScript, and radar interface
+### Arbitrary Wi-Fi and realme2pro
 
-## 10. Hardware platform
+Every other provisioned SSID uses DHCP. The assigned STA address can therefore change after reconnecting to a phone hotspot or router.
 
-- ESP32 DOIT DevKit V1
-- L298N motor driver and mobile chassis
-- Servo-mounted HC-SR04 ultrasonic sensor
-- DHT22 temperature/humidity sensor
-- MQ-2 gas sensor through a voltage divider
-- Digital flame sensor
-- Digital IR obstacle sensor
-- GPIO-driven active buzzer
-- ST7789 TFT display
+New credentials remain a RAM candidate until the connection stays established for three seconds. Only then are they stored as the validated last-known-good profile. A failed candidate restores the previous LKG or returns to AP-only mode. Forget Wi-Fi clears the profile and prevents repeated reconnect attempts when no valid profile exists.
 
-## 11. GPIO overview
+## 9. Node V1 registration
 
-| Function | GPIO |
-| --- | ---: |
-| TFT CS | 5 |
-| TFT DC | 22 |
-| TFT RST | 4 |
-| TFT SCK | 18 |
-| TFT MOSI | 23 |
-| Right motor IN1 / IN2 | 26 / 27 |
-| Left motor IN1 / IN2 | 16 / 17 |
-| Servo signal | 13 |
-| HC-SR04 trigger / echo | 32 / 34 |
-| DHT22 data | 21 |
-| MQ-2 analog input | 35 |
-| Buzzer output | 33 |
-| Flame input | 36 |
-| IR obstacle input | 39 |
-| Reserved future motor PWM | 25 / 14 |
+While STA is connected, PIKU attempts registration every eight seconds:
 
-GPIO34, GPIO35, GPIO36, and GPIO39 are input-only on the ESP32. GPIO25 and GPIO14 remain reserved and are not used by the present firmware.
-
-## 12. PlatformIO build instructions
-
-Install PlatformIO Core or use the PlatformIO IDE extension, then run from the repository root:
-
-```sh
-pio run
+```text
+POST /api/peers/register
+Content-Type: application/x-www-form-urlencoded
 ```
 
-For a clean verification:
+The form contains `node_id=PIKU_2_0_1`, schema version, capabilities, and uptime. Node V1 uses the TCP source address as the authoritative peer address; PIKU does not claim an address in the body.
 
-```sh
-pio run --target clean
-pio run
-```
+Coordinator discovery supports:
 
-The Espressif32 platform, Arduino-ESP32 framework package, and all declared libraries are version-pinned in `platformio.ini` for reproducible resolution. An authorized fresh clone of this private repository already includes the tracked operational `include/Secrets.h`; it does not need to be recreated. `include/Secrets.example.h` is retained only as a safe reference/template.
+1. `192.168.10.1` on `IUB-IRCPS`
+2. Optional configured private IPv4 fallback
+3. Bounded best-effort `node-v1.local`
 
-## 13. Firmware upload instructions
+mDNS is helpful but not mandatory.
 
-Connect the correct ESP32 board, verify the serial port and wiring, keep the chassis safely elevated, and run:
+## 10. Centralized `/cps` control
 
-```sh
-pio run --target upload
-```
+When Node V1 is available, PIKU appears as `PIKU_2_0_1` in the centralized `/cps` dashboard. The coordinator can read telemetry and issue the existing mode and movement commands over local Wi-Fi.
 
-Uploading is intentionally separate from building. No firmware was uploaded as part of this repository publication.
+Control remains subject to PIKU's local rules:
 
-## 14. Dashboard access instructions
+- Directional movement remains MANUAL-only.
+- STOP remains accepted in every mode.
+- Critical local hazards can stop or block motion.
+- AUTO navigation continues to execute on PIKU, not on Node V1.
 
-1. Power the PIKU controller safely.
-2. Connect a phone or computer to the configured PIKU SoftAP.
-3. Open `http://192.168.4.1/`.
-4. Use Manual mode for directed driving and sensor-head inspection.
-5. Use the Wi-Fi panel to provision Home Wi-Fi when needed.
-6. Switch to Auto only in a controlled test area with an accessible power cutoff.
+## 11. Sensors and autonomy
 
-The browser must remain connected to the robot's network path to receive telemetry and issue commands.
+`SensorManager` schedules ultrasonic, temperature, humidity, gas, flame, and IR inputs. `NavigationManager` performs local AUTO scanning and obstacle recovery. `ServoScanner` owns the installed scan geometry, including the physically established mirrored direction mapping.
 
-## 15. Safety and wiring notes
+MQ-2 values are raw/filtered qualitative indicators; calibrated gas concentration in ppm is not claimed. IR sensing depends on surface reflectivity, geometry, and ambient conditions. Ultrasonic readings are short-range prototype measurements and are not a calibrated positioning system.
 
-- Verify the GPIO map against the installed hardware before power-up.
-- Use the required voltage divider on the MQ-2 analog path.
-- The physical-system diagram documents an HC-SR04 5 V-to-3.3 V echo divider, but the available physical record does not electrically verify its installation or ratio. Confirm the actual divider and GPIO34 voltage before power-up.
-- The installed buzzer is documented as active hardware; firmware drives it with simple ON/OFF alarm windows rather than a generated tone.
-- Tune the IR module physically for the installed chassis.
-- Keep grounds common and use a power arrangement suitable for motors, servo, sensors, and ESP32.
-- Keep a manual power cutoff available during motion tests.
-- Do not rely on this prototype as certified safety equipment.
+## 12. Safety
 
-## 16. Testing status
+- Manual commands expire after 750 ms without refresh.
+- STOP is prioritized before lower-priority service work and remains available in AUTO.
+- Mode changes interrupt active AUTO actions.
+- Critical flame, gas-risk, or temperature states stop and block motion.
+- Near-obstacle rules guard unsafe forward movement.
+- Muting sound does not clear the underlying hazard state.
 
-The Advanced baseline was reported physically tested in both Manual and Auto modes, including motor control, autonomous navigation, servo scanning, three-direction Manual inspection, radar direction agreement, continuous 7 cm inspection alarms, recenter-before-driving safety, environmental warning paths, TFT presentation, buzzer operation, and SoftAP/Home Wi-Fi dashboard access.
+Operate only under supervision, with clear test space and an accessible physical power cutoff.
 
-Testing was functional prototype testing, not formal certification or calibrated performance validation. No reset was observed during the reported final test session. The later deadman, Auto interruption, radar presentation, active-buzzer, credential, and dependency corrections passed a clean compile but were not uploaded or claimed as newly physically tested.
+## 13. APIs
+
+| Route | Purpose |
+| --- | --- |
+| `GET /ping` | Health and stable node identity |
+| `GET /data` | Robot telemetry |
+| `GET /mode?set=MANUAL|AUTO` | Mode command |
+| `GET /cmd?move=FORWARD|BACKWARD|LEFT|RIGHT|STOP` | Movement command |
+| `GET /turn-mode` | Pivot/spin selection |
+| `GET /sensor-head` | Manual inspection direction |
+| `POST /wifi/connect` | Start a candidate STA connection |
+| `POST /wifi/forget` | Clear validated STA state |
+| `GET /wifi/scan` | Asynchronous local Wi-Fi scan |
+
+Existing alarm and compatibility routes are retained. `/ping`, `/data`, `/mode`, and `/cmd` support OPTIONS for trusted coordinator origins. Control endpoints do not use wildcard CORS.
+
+## 14. Physical validation
+
+The research lead reported a physical PASS for standalone PIKU V2.0.1 operation, including MANUAL, AUTO, STOP, direct SoftAP access, STA access, local sensing, and independent operation.
+
+See [Stage 3 CPS physical validation](docs/STAGE3_CPS_PHYSICAL_VALIDATION.md) for the evidence boundary and results.
+
+## 15. Three-node integration validation
+
+The reported realme2pro session included:
+
+- CPS Node V1
+- PIKU V2.0.1
+- PIKU 2.1 Rev A
+- An operator phone/laptop using Node V1 `/cps`
+
+Both robots appeared ONLINE, exposed telemetry, accepted `/cps` control, retained their own SoftAP/STA paths, and continued local MANUAL/AUTO behavior. No abnormal crash or reboot was observed during the reported session. Responsiveness was qualitative; no latency distribution was measured.
+
+## 16. Related repositories
+
+### Primary CPS components
+
+- [CPS Node V1 — Stage 4 Coordinator Integration](https://github.com/hhh-habib/CPS-Node-V1-Stage-4-Coordinator-Integration) — fixed environmental sensing node, peer manager, primary coordinator, and `/cps` command-center host.
+- [PIKU 2.1 Rev A — Stage 4 CPS Integration](https://github.com/hhh-habib/PIKU-2.1-Rev-A-Stage-4-CPS-Integration) — advanced ESP32-S3 autonomous mobile CPS agent cooperating with Node V1 and PIKU V2.0.1.
+- **This repository: PIKU V2.0.1 — Stage 3 CPS Integration** — ESP32 autonomous mobile CPS agent integrated with the same Node V1 coordinator.
+
+### Earlier PIKU V2.0.1 firmware
+
+- [PIKU V2.0.1 Advanced Firmware](https://github.com/hhh-habib/PIKU-V2.0.1-Advanced-Firmware) — the earlier private firmware repository and preserved development history.
+
+All related URLs and private visibility were verified before publication.
 
 ## 17. Repository structure
 
 ```text
 .
-|-- include/              Firmware headers and configuration
-|-- src/                  Firmware and compiled dashboard sources
-|-- docs/TESTING.md       Final physical-test record
-|-- platformio.ini        Board, framework, and dependencies
-|-- CHANGELOG.md          Development history
-|-- .gitignore            Publication exclusions
-`-- README.md             Project and operating documentation
+|-- include/                    Firmware headers and configuration
+|-- src/                        Firmware and embedded dashboard sources
+|-- docs/                       Validation and communication records
+|-- tests/                      Focused static regression tests
+|-- README.md                   Project overview and research context
+|-- SOFTWARE_EXPLANATION.md     Beginner-friendly software guide
+|-- CHANGELOG.md                Development and validation history
+|-- AGENTS.md                   Local research-continuity instructions
+|-- platformio.ini              Pinned build configuration
+`-- .gitignore                  Generated/local-file exclusions
 ```
 
-Generated builds, Git metadata, editor state, ignored local archives, and firmware binaries are excluded. The operational `include/Secrets.h` is intentionally tracked only because this is the owner's private competition/recovery repository; review, remove, or rotate private credentials before any public release. Historical snapshots and recovered release documents are retained locally under ignored `archive/` paths with provenance records.
+## 18. Build instructions
 
-## 18. Future development direction
+Install PlatformIO Core or use the PlatformIO IDE extension, then run:
 
-- Calibrate MQ-2 response with the installed divider and target environment.
-- Electrically verify the installed HC-SR04 echo divider and update the physical record with measured values.
-- Evaluate optional ENA/ENB PWM using the reserved pins.
-- Add host-side tests for deterministic safety and navigation logic.
-- Add authenticated transport/control if the dashboard must ever operate beyond a trusted supervised network.
-- Expand documented environmental inspection experiments without overstating sensor accuracy.
+```sh
+pio run -t clean
+pio run
+python -m unittest discover -s tests -v
+git diff --check
+```
 
-## 19. Author and research role
+For supervised upload to the correct connected board:
+
+```sh
+pio run -t upload --upload-port <PORT>
+```
+
+The private repository intentionally preserves the operational `include/Secrets.h` needed to restore the physically tested system. Never make the repository public without removing or rotating credentials and reviewing history.
+
+## 19. Limitations
+
+- No measured latency distribution or maximum control RTT
+- No formal RF range, packet-loss, or reliability experiment
+- No calibrated MQ-2 ppm result
+- No industrial certification or safety rating
+- No authenticated or encrypted control transport
+- No automatic Wi-Fi/nRF failover
+- No SLAM, mapping, odometry, or global localization
+- No multi-operator control arbitration
+
+Use the HTTP dashboard only on a trusted, supervised local network.
+
+## 20. CPS Research Roadmap
+
+```text
+PIKU V1
+  -> early mobile robotics platform
+PIKU V2.0
+  -> ESP32 networked environmental robot
+PIKU V2.0.1
+  -> improved autonomous sensing and inspection platform
+PIKU V2.0.1 Stage 3
+  -> Node V1-compatible mobile CPS agent
+CPS Node V1
+  -> fixed environmental sensing and coordination
+PIKU 2.1 Rev A
+  -> advanced ESP32-S3 mobile platform
+PIKU 2.1 Stage 4
+  -> advanced CPS mobile agent
+
+CURRENT MILESTONE
+Node V1 + PIKU V2.0.1 + PIKU 2.1
+  -> research-lead-reported physical validation of a three-node distributed CPS
+
+FUTURE RESEARCH
+  -> stronger localization
+  -> odometry and mapping
+  -> camera and edge perception
+  -> TinyML and visual intelligence
+  -> multi-agent mission coordination
+  -> improved hazard localization
+  -> custom PCB and product-oriented hardware
+  -> industrial sensing improvements
+  -> measured latency, RF, and reliability experiments
+  -> Raspberry Pi and ROS 2 generation
+  -> SLAM and higher-level autonomous coordination
+```
+
+Future items are planned research directions, not implemented capabilities.
+
+## 21. Research role and author
 
 **Md Habibur Rahman Habib**  
 Research Assistant  
 First Author and Chief Robotics Engineer
 
-PIKU is being developed as a cyber-physical environmental inspection robotics research platform.
+Part of the Intelligent Robotics and Cyber-Physical Systems research platform.

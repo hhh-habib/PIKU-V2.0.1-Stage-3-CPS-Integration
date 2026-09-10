@@ -33,6 +33,11 @@ archive/
 *.swo
 *~
 
+# Python test caches
+__pycache__/
+*.pyc
+*.pyo
+
 # OS-generated files
 Thumbs.db
 Desktop.ini

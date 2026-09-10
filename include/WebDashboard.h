@@ -5,8 +5,10 @@
 #include <Preferences.h>
 #include <WiFi.h>
 #include <WebServer.h>
+#include "CoordinatorRegistrar.h"
 
 struct DashboardData {
+  unsigned long uptimeMs = 0;
   float temperature = 0.0f;
   float humidity = 0.0f;
   int gasValue = 0;
@@ -56,7 +58,7 @@ enum class ManualSensorHeadCommand {
 class WebDashboard {
 public:
   WebDashboard();
-  void begin(const char* ssid, const char* password, const char* staSsid = "", const char* staPassword = "");
+  void begin(const char* ssid, const char* password);
   void loop();
   void setData(const DashboardData& data);
   void setNavigationDecision(const String& decision);
@@ -76,6 +78,7 @@ public:
 
 private:
   WebServer _server;
+  CoordinatorRegistrar _coordinatorRegistrar;
   DashboardData _data;
   bool _initialized;
   Preferences _preferences;
@@ -96,6 +99,11 @@ private:
   bool _mdnsStarted;
   String _staSsid;
   String _staPassword;
+  String _lkgSsid;
+  String _lkgPassword;
+  bool _hasValidatedLkg;
+  bool _candidatePending;
+  unsigned long _candidateConnectedSinceMs;
   unsigned long _lastStaAttemptMs;
   bool _alarmEnabled;
   bool _alarmMuted;
@@ -124,6 +132,8 @@ private:
   void handleCss();
   void handleJs();
   void handleData();
+  void handlePing();
+  void handleCorsPreflight();
   void handleMode();
   void handleTurnMode();
   void handleCommand();
@@ -145,7 +155,10 @@ private:
   void applyTurnMode(const String& mode);
   void applyCommand(const String& command, unsigned long sequence = 0, bool sequenced = false);
   void configureSta(const String& ssid, const String& password, bool persist);
-  void loadSavedStaCredentials(const char* fallbackSsid, const char* fallbackPassword);
+  void loadSavedStaCredentials();
+  void persistCandidateAsLkg();
+  void handleCandidateFailure(unsigned long now);
+  void enterSoftApOnly();
   void clearStaCredentials();
   void updateWiFi();
   void refreshWiFiTelemetry(bool force = false);
@@ -156,6 +169,10 @@ private:
   const char* staStateName(StaState state) const;
   void sendWifiScanJson();
   int calculateSignalQuality(int rssi) const;
+  void addCoordinatorCors(const String& origin = "");
+  void addReadCorsIfAllowed();
+  bool coordinatorOriginAllowed(const String& origin) const;
+  bool controlOriginAllowed();
   void sendOk();
   void sendJson();
 };

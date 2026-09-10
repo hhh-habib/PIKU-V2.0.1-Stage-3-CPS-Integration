@@ -49,9 +49,46 @@ Build verification did not upload or flash firmware. The clean command succeeded
 
 The 2026-08-20 ultrasonic/radar follow-up also passed a clean build with no compiler warnings: RAM 50,056 / 327,680 bytes (15.3%) and flash 954,133 / 1,310,720 bytes (72.8%). No firmware was uploaded.
 
+The 2026-09-08 Stage 3B central CPS network integration passed a clean build with no compiler warnings:
+
+- Environment: `esp32doit-devkit-v1`
+- RAM: 50,176 / 327,680 bytes (15.3%)
+- Flash: 959,809 / 1,310,720 bytes (73.2%)
+- Static source review: existing SoftAP startup retained; configured station startup selects AP+STA; coordinator static STA address is `192.168.10.21`; `/ping` and `/data` expose coordinator read access; state-changing routes retain no-`Origin` access and apply the coordinator-origin allowlist.
+
+This verification did not upload or flash firmware. The coordinator association, static address on hardware, SoftAP/STA coexistence at runtime, CORS behavior in a browser, physical control, and timing behavior were not physically exercised.
+
+The 2026-09-11 Stage 3C CPS Node V1 compatibility patch passed repository-only software validation:
+
+- `python -m unittest discover -s tests -v`: 17 focused static tests passed. They cover additive identity and route/telemetry preservation, the frozen Node V1 registration form, bounded off-control-loop registration, registration-failure independence, legacy/mDNS/configured discovery, exact-origin CORS and OPTIONS, candidate/LKG commit and rollback, Forget Wi-Fi, AP-only/no-churn gating, IUB static `.21`, arbitrary-network DHCP, and source preservation of the motor/navigation/sensor/safety/servo/control implementations.
+- `pio run -t clean`: clean target succeeded. PlatformIO then emitted an atexit telemetry-cache permissions warning after reporting success; it did not invalidate the clean result.
+- `pio run`: succeeded without compiler warnings.
+- RAM: 50,240 / 327,680 bytes (15.3%).
+- Flash: 965,897 / 1,310,720 bytes (73.7%).
+- `git diff --check`: passed; Git reported only existing LF-to-CRLF working-copy notices.
+
+No firmware was uploaded. No live Node V1 registration, realme2pro DHCP lease, CORS browser exchange, reboot persistence, candidate rollback, SoftAP coexistence, physical control, radio behavior, or timing/latency measurement was performed in this software-validation environment. Those remain physical test requirements; qualitative observations must not be reported as instrumented latency measurements.
+
+## Stage 3 final physical integration report — 11 September 2026
+
+After the repository-only validation above, the research lead reported that the exact Stage 3 compatibility firmware was flashed and physically tested. The reported outcome was PASS for:
+
+- Standalone PIKU V2.0.1 operation
+- PIKU V2.0.1 plus CPS Node V1 integration
+- `realme2pro` DHCP and peer registration
+- Full CPS Node V1 + PIKU V2.0.1 + PIKU 2.1 Rev A operation
+- Both robots ONLINE in `/cps`
+- Telemetry and `/cps` control for both robots
+- MANUAL, AUTO, STOP, and independent robot operation
+- PIKU V2.0.1 SoftAP and STA access
+- PIKU 2.1 Rev A SoftAP and STA access
+- No abnormal crash or reboot observed during the reported integration session
+
+The physical report is preserved in [STAGE3_CPS_PHYSICAL_VALIDATION.md](STAGE3_CPS_PHYSICAL_VALIDATION.md). These are reported functional observations. Responsiveness was qualitative and was not an instrumented latency benchmark. No latency distribution, RF range, packet-loss, calibrated sensor accuracy, formal reliability, or certification result is claimed.
+
 ## Corrective verification boundary
 
-Code-path review and the clean compile cover the Manual deadman, all-mode STOP intake, interruptible Auto sequences, logical Auto radar mapping, active-buzzer output, local secret handling, and dependency pins. These corrective changes were not physically exercised during this repository-only finalization, so the physical-test claims above apply to the previously reported Advanced baseline.
+Code-path review and clean compilation cover the Manual deadman, all-mode STOP intake, interruptible Auto sequences, logical Auto radar mapping, active-buzzer output, local secret handling, dependency pins, Node V1 registration, CORS, and candidate/LKG Wi-Fi policy. The later physical result is research-lead-reported functional evidence for the Stage 3 integration; it does not convert those checks into instrumented timing, calibrated accuracy, or formal reliability evidence.
 
 The HC-SR04 clean no-echo/out-of-range behavior and DHT22 last-known-value behavior were deliberately preserved. The available physical documentation depicts an HC-SR04 echo divider and identifies an active buzzer, but does not provide electrical measurements that verify the installed divider ratio or GPIO34 voltage.
 

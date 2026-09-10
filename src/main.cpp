@@ -595,10 +595,7 @@ void setup() {
   responsiveDelay(700);
   servoScanner.detach();
 
-  dashboard.begin(PIKU_SOFTAP_SSID,
-                  PIKU_SOFTAP_PASSWORD,
-                  WiFiConfig::HOME_WIFI_SSID,
-                  WiFiConfig::HOME_WIFI_PASSWORD);
+  dashboard.begin(PIKU_SOFTAP_SSID, PIKU_SOFTAP_PASSWORD);
   dashboard.setControlMode("MANUAL");
   dashboard.setTurnMode("PIVOT");
   syncDashboardState("MANUAL");

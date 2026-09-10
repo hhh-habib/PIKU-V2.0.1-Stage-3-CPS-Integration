@@ -2,6 +2,7 @@
 #include <ESPmDNS.h>
 #include "RobotConfig.h"
 #include "WebDashboardAssets.h"
+#include "WiFiConfig.h"
 
 namespace {
   String jsonFloat(float value, int decimals) {
@@ -28,13 +29,11 @@ namespace {
     return escaped;
   }
 
-  bool hasText(const char* value) {
-    return value != nullptr && value[0] != '\0';
-  }
 }
 
 WebDashboard::WebDashboard()
   : _server(80),
+    _coordinatorRegistrar(),
     _initialized(false),
     _preferences(),
     _staState(StaState::NotConfigured),
@@ -45,6 +44,11 @@ WebDashboard::WebDashboard()
     _mdnsStarted(false),
     _staSsid(""),
     _staPassword(""),
+    _lkgSsid(""),
+    _lkgPassword(""),
+    _hasValidatedLkg(false),
+    _candidatePending(false),
+    _candidateConnectedSinceMs(0),
     _lastStaAttemptMs(0),
     _alarmEnabled(true),
     _alarmMuted(false),
@@ -56,10 +60,12 @@ WebDashboard::WebDashboard()
     _lastWiFiTelemetryMs(0),
     _pendingManualSensorHeadCommand(ManualSensorHeadCommand::None) {}
 
-void WebDashboard::begin(const char* ssid, const char* password, const char* staSsid, const char* staPassword) {
-  loadSavedStaCredentials(staSsid, staPassword);
+void WebDashboard::begin(const char* ssid, const char* password) {
+  loadSavedStaCredentials();
 
-  WiFi.mode(_staConfigured ? WIFI_AP_STA : WIFI_AP);
+  WiFi.setHostname(WiFiConfig::HOSTNAME);
+  WiFi.setAutoReconnect(false);
+  WiFi.mode(_hasValidatedLkg ? WIFI_AP_STA : WIFI_AP);
   // Motors dominate the robot power budget; disabling modem sleep favors
   // predictable dashboard command latency over small ESP32 energy savings.
   WiFi.setSleep(false);
@@ -67,17 +73,22 @@ void WebDashboard::begin(const char* ssid, const char* password, const char* sta
   delay(100);
   refreshWiFiTelemetry(true);
 
-  if (_staConfigured) {
+  if (_hasValidatedLkg) {
     _staState = StaState::Connecting;
     beginStaAssociation();
     _staConnectStarted = true;
     _lastStaAttemptMs = millis();
   }
 
+  _server.on("/data", HTTP_OPTIONS, [this]() { handleCorsPreflight(); });
+  _server.on("/ping", HTTP_OPTIONS, [this]() { handleCorsPreflight(); });
+  _server.on("/mode", HTTP_OPTIONS, [this]() { handleCorsPreflight(); });
+  _server.on("/cmd", HTTP_OPTIONS, [this]() { handleCorsPreflight(); });
   _server.on("/", [this]() { handleRoot(); });
   _server.on("/dashboard.css", [this]() { handleCss(); });
   _server.on("/dashboard.js", [this]() { handleJs(); });
   _server.on("/data", [this]() { handleData(); });
+  _server.on("/ping", [this]() { handlePing(); });
   _server.on("/mode", [this]() { handleMode(); });
   _server.on("/turn-mode", [this]() { handleTurnMode(); });
   _server.on("/cmd", [this]() { handleCommand(); });
@@ -95,7 +106,10 @@ void WebDashboard::begin(const char* ssid, const char* password, const char* sta
   _server.on("/control/left", [this]() { handleControlLeft(); });
   _server.on("/control/right", [this]() { handleControlRight(); });
   _server.on("/control/stop", [this]() { handleControlStop(); });
+  const char* collectedHeaders[] = {"Origin"};
+  _server.collectHeaders(collectedHeaders, 1);
   _server.begin();
+  _coordinatorRegistrar.begin();
   _initialized = true;
 
   Serial.println("[WebDashboard] Access Point started");
@@ -113,6 +127,10 @@ void WebDashboard::loop() {
     _server.handleClient();
   }
   updateWiFi();
+  _coordinatorRegistrar.updateNetworkState(
+      _staConfigured && WiFi.status() == WL_CONNECTED,
+      _staSsid == WiFiConfig::COORDINATOR_SSID,
+      _mdnsStarted);
 }
 
 void WebDashboard::setData(const DashboardData& data) {
@@ -193,6 +211,7 @@ void WebDashboard::handleJs() {
 }
 
 void WebDashboard::handleData() {
+  addReadCorsIfAllowed();
   _server.sendHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
   _server.sendHeader("Pragma", "no-cache");
   _server.sendHeader("Expires", "0");
@@ -200,7 +219,28 @@ void WebDashboard::handleData() {
   sendJson();
 }
 
+void WebDashboard::handlePing() {
+  addReadCorsIfAllowed();
+  _server.sendHeader("Cache-Control", "no-store");
+  const String telemetryAge = _data.uptimeMs == 0
+      ? "null"
+      : String(millis() - _data.uptimeMs);
+  const String body = String("{\"ok\":true,\"node_id\":\"") + RobotConfig::NODE_ID +
+                      "\",\"node_ms\":" + millis() +
+                      ",\"telemetry_age_ms\":" + telemetryAge + "}";
+  _server.send(200, "application/json", body);
+}
+
+void WebDashboard::handleCorsPreflight() {
+  if (!controlOriginAllowed()) return;
+  _server.sendHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+  _server.sendHeader("Access-Control-Allow-Headers", "Content-Type");
+  _server.sendHeader("Access-Control-Max-Age", "600");
+  _server.send(204, "text/plain", "");
+}
+
 void WebDashboard::handleMode() {
+  if (!controlOriginAllowed()) return;
   if (!_server.hasArg("set")) {
     _server.send(400, "text/plain", "ERR");
     return;
@@ -218,6 +258,7 @@ void WebDashboard::handleMode() {
 }
 
 void WebDashboard::handleTurnMode() {
+  if (!controlOriginAllowed()) return;
   if (!_server.hasArg("set")) {
     _server.send(400, "text/plain", "ERR");
     return;
@@ -235,6 +276,7 @@ void WebDashboard::handleTurnMode() {
 }
 
 void WebDashboard::handleCommand() {
+  if (!controlOriginAllowed()) return;
   if (!_server.hasArg("move")) {
     _server.send(400, "text/plain", "ERR");
     return;
@@ -274,6 +316,7 @@ void WebDashboard::handleCommand() {
 }
 
 void WebDashboard::handleSensorHead() {
+  if (!controlOriginAllowed()) return;
   if (!_server.hasArg("set")) {
     _server.send(400, "text/plain", "Missing set value. Use LEFT, FRONT, or RIGHT.");
     return;
@@ -303,18 +346,21 @@ void WebDashboard::handleSensorHead() {
 }
 
 void WebDashboard::handleAlarmEnable() {
+  if (!controlOriginAllowed()) return;
   _alarmEnabled = true;
   _alarmMuted = false;
   sendOk();
 }
 
 void WebDashboard::handleAlarmMute() {
+  if (!controlOriginAllowed()) return;
   _alarmEnabled = false;
   _alarmMuted = true;
   sendOk();
 }
 
 void WebDashboard::handleAlarmTest() {
+  if (!controlOriginAllowed()) return;
   _alarmTestRequested = true;
   sendOk();
 }
@@ -324,6 +370,7 @@ void WebDashboard::handleWifiScan() {
 }
 
 void WebDashboard::handleWifiConnect() {
+  if (!controlOriginAllowed()) return;
   if (!_server.hasArg("ssid")) {
     _server.send(400, "application/json", "{\"ok\":false,\"error\":\"missing_ssid\"}");
     return;
@@ -342,41 +389,49 @@ void WebDashboard::handleWifiConnect() {
 }
 
 void WebDashboard::handleWifiForget() {
+  if (!controlOriginAllowed()) return;
   clearStaCredentials();
   _server.send(200, "application/json", "{\"ok\":true}");
 }
 
 void WebDashboard::handleModeAuto() {
+  if (!controlOriginAllowed()) return;
   applyMode("AUTO");
   sendOk();
 }
 
 void WebDashboard::handleModeManual() {
+  if (!controlOriginAllowed()) return;
   applyMode("MANUAL");
   sendOk();
 }
 
 void WebDashboard::handleControlForward() {
+  if (!controlOriginAllowed()) return;
   applyCommand("FORWARD");
   sendOk();
 }
 
 void WebDashboard::handleControlBackward() {
+  if (!controlOriginAllowed()) return;
   applyCommand("BACKWARD");
   sendOk();
 }
 
 void WebDashboard::handleControlLeft() {
+  if (!controlOriginAllowed()) return;
   applyCommand("LEFT");
   sendOk();
 }
 
 void WebDashboard::handleControlRight() {
+  if (!controlOriginAllowed()) return;
   applyCommand("RIGHT");
   sendOk();
 }
 
 void WebDashboard::handleControlStop() {
+  if (!controlOriginAllowed()) return;
   applyCommand("STOP");
   sendOk();
 }
@@ -435,12 +490,10 @@ void WebDashboard::configureSta(const String& ssid, const String& password, bool
   _staPassword = nextPassword;
   _staConfigured = _staSsid.length() > 0;
 
-  if (persist) {
-    _preferences.begin("piku-wifi", false);
-    _preferences.putString("ssid", _staSsid);
-    _preferences.putString("password", _staPassword);
-    _preferences.end();
-  }
+  // Keep the candidate only in RAM. The previous validated LKG remains
+  // available for rollback until this association is stable and committed.
+  _candidatePending = persist;
+  _candidateConnectedSinceMs = 0;
 
   if (WiFi.getMode() != WIFI_AP_STA) {
     WiFi.mode(WIFI_AP_STA);
@@ -461,42 +514,94 @@ void WebDashboard::configureSta(const String& ssid, const String& password, bool
   refreshWiFiTelemetry(true);
 }
 
-void WebDashboard::loadSavedStaCredentials(const char* fallbackSsid, const char* fallbackPassword) {
+void WebDashboard::loadSavedStaCredentials() {
   _preferences.begin("piku-wifi", true);
   String savedSsid = _preferences.getString("ssid", "");
   String savedPassword = _preferences.getString("password", "");
+  bool savedValidated = _preferences.getBool("validated", false);
   _preferences.end();
 
-  if (savedSsid.length() > 0) {
-    _staSsid = savedSsid;
-    _staPassword = savedPassword;
-  } else if (hasText(fallbackSsid)) {
-    _staSsid = fallbackSsid;
-    _staPassword = hasText(fallbackPassword) ? fallbackPassword : "";
-  } else {
-    _staSsid = "";
-    _staPassword = "";
-  }
-  _staConfigured = _staSsid.length() > 0;
+  _candidatePending = false;
+  _candidateConnectedSinceMs = 0;
+  _hasValidatedLkg = savedValidated && savedSsid.length() > 0;
+  _lkgSsid = _hasValidatedLkg ? savedSsid : "";
+  _lkgPassword = _hasValidatedLkg ? savedPassword : "";
+  _staSsid = _lkgSsid;
+  _staPassword = _lkgPassword;
+  _staConfigured = _hasValidatedLkg;
   _data.staConfigured = _staConfigured;
   _data.staSsid = _staConfigured ? _staSsid : "";
+}
+
+void WebDashboard::persistCandidateAsLkg() {
+  _preferences.begin("piku-wifi", false);
+  _preferences.putString("ssid", _staSsid);
+  _preferences.putString("password", _staPassword);
+  _preferences.putBool("validated", true);
+  _preferences.end();
+
+  _lkgSsid = _staSsid;
+  _lkgPassword = _staPassword;
+  _hasValidatedLkg = true;
+  _candidatePending = false;
+  _candidateConnectedSinceMs = 0;
+}
+
+void WebDashboard::handleCandidateFailure(unsigned long now) {
+  _candidatePending = false;
+  _candidateConnectedSinceMs = 0;
+  _staConnectStarted = false;
+  updateMdns(false);
+  WiFi.disconnect(false, true);
+
+  if (_hasValidatedLkg) {
+    _staSsid = _lkgSsid;
+    _staPassword = _lkgPassword;
+    _staConfigured = true;
+    if (WiFi.getMode() != WIFI_AP_STA) {
+      WiFi.mode(WIFI_AP_STA);
+    }
+    _staState = StaState::Connecting;
+    beginStaAssociation();
+    _staConnectStarted = true;
+    _lastStaAttemptMs = now;
+    return;
+  }
+
+  enterSoftApOnly();
+}
+
+void WebDashboard::enterSoftApOnly() {
+  _staSsid = "";
+  _staPassword = "";
+  _staConfigured = false;
+  _staConnectStarted = false;
+  _candidatePending = false;
+  _candidateConnectedSinceMs = 0;
+  _lastStaAttemptMs = 0;
+  _staState = StaState::NotConfigured;
+  updateMdns(false);
+  WiFi.disconnect(false, true);
+  if (WiFi.getMode() != WIFI_AP) {
+    WiFi.mode(WIFI_AP);
+  }
 }
 
 void WebDashboard::clearStaCredentials() {
   _preferences.begin("piku-wifi", false);
   _preferences.remove("ssid");
   _preferences.remove("password");
+  _preferences.remove("validated");
   _preferences.end();
 
-  _staSsid = "";
-  _staPassword = "";
-  _staConfigured = false;
-  _staConnectStarted = false;
-  _staState = StaState::NotConfigured;
-  _lastStaAttemptMs = 0;
-  updateMdns(false);
-  WiFi.disconnect(false, true);
-  WiFi.mode(WIFI_AP);
+  if (_scanStarted) {
+    WiFi.scanDelete();
+    _scanStarted = false;
+  }
+  _lkgSsid = "";
+  _lkgPassword = "";
+  _hasValidatedLkg = false;
+  enterSoftApOnly();
   refreshWiFiTelemetry(true);
 }
 
@@ -509,7 +614,20 @@ void WebDashboard::updateWiFi() {
   _lastWiFiUpdateMs = now;
 
   if (!_staConfigured) {
-    _staState = StaState::NotConfigured;
+    if (_scanStarted) {
+      _staState = StaState::Scanning;
+    } else {
+      _staState = StaState::NotConfigured;
+      if (WiFi.getMode() != WIFI_AP) {
+        WiFi.mode(WIFI_AP);
+      }
+    }
+    refreshWiFiTelemetry(true);
+    return;
+  }
+
+  if (_scanStarted) {
+    _staState = StaState::Scanning;
     refreshWiFiTelemetry(true);
     return;
   }
@@ -517,12 +635,39 @@ void WebDashboard::updateWiFi() {
   setStaStateFromWiFiStatus();
   if (WiFi.status() == WL_CONNECTED) {
     _staConnectStarted = false;
+    if (_candidatePending) {
+      if (_candidateConnectedSinceMs == 0) {
+        _candidateConnectedSinceMs = now;
+      } else if (now - _candidateConnectedSinceMs >= WiFiConfig::STA_STABILITY_CONFIRM_MS) {
+        persistCandidateAsLkg();
+      }
+    }
     updateMdns(true);
     refreshWiFiTelemetry(true);
     return;
   }
 
+  bool candidateConnectedBriefly = _candidateConnectedSinceMs != 0;
+  _candidateConnectedSinceMs = 0;
+  if (_candidatePending) {
+    bool candidateFailed = _staState == StaState::AuthFailed ||
+                           _staState == StaState::NoAp ||
+                           candidateConnectedBriefly ||
+                           now - _lastStaAttemptMs >= WiFiConfig::STA_CONNECT_TIMEOUT_MS;
+    if (candidateFailed) {
+      handleCandidateFailure(now);
+    }
+    refreshWiFiTelemetry(true);
+    return;
+  }
+
   updateMdns(false);
+
+  if (!_hasValidatedLkg) {
+    enterSoftApOnly();
+    refreshWiFiTelemetry(true);
+    return;
+  }
 
   if (_lastStaAttemptMs == 0 || now - _lastStaAttemptMs >= RobotConfig::WIFI_STA_RETRY_MS) {
     if (WiFi.getMode() != WIFI_AP_STA) {
@@ -546,7 +691,7 @@ void WebDashboard::refreshWiFiTelemetry(bool force) {
 
   _lastWiFiTelemetryMs = now;
   _wifiTelemetry.softApIp = WiFi.softAPIP().toString();
-  _wifiTelemetry.localHostname = "piku.local";
+  _wifiTelemetry.localHostname = WiFiConfig::MDNS_HOSTNAME;
   _wifiTelemetry.mdnsActive = _mdnsStarted && WiFi.status() == WL_CONNECTED;
   _wifiTelemetry.staConfigured = _staConfigured;
   _wifiTelemetry.staSsid = _staConfigured ? _staSsid : "";
@@ -579,6 +724,26 @@ void WebDashboard::applyCachedWiFiTelemetry() {
 }
 
 void WebDashboard::beginStaAssociation() {
+  if (_staSsid == WiFiConfig::COORDINATOR_SSID) {
+    const IPAddress localIp(WiFiConfig::COORDINATOR_STA_IP[0],
+                            WiFiConfig::COORDINATOR_STA_IP[1],
+                            WiFiConfig::COORDINATOR_STA_IP[2],
+                            WiFiConfig::COORDINATOR_STA_IP[3]);
+    const IPAddress gateway(WiFiConfig::COORDINATOR_GATEWAY[0],
+                            WiFiConfig::COORDINATOR_GATEWAY[1],
+                            WiFiConfig::COORDINATOR_GATEWAY[2],
+                            WiFiConfig::COORDINATOR_GATEWAY[3]);
+    const IPAddress subnet(WiFiConfig::COORDINATOR_SUBNET[0],
+                           WiFiConfig::COORDINATOR_SUBNET[1],
+                           WiFiConfig::COORDINATOR_SUBNET[2],
+                           WiFiConfig::COORDINATOR_SUBNET[3]);
+    if (!WiFi.config(localIp, gateway, subnet, gateway)) {
+      Serial.println("[WebDashboard] Coordinator static STA configuration failed.");
+    }
+  } else {
+    WiFi.config(IPAddress(), IPAddress(), IPAddress());
+  }
+
   if (_staPassword.length() == 0) {
     WiFi.begin(_staSsid.c_str());
   } else {
@@ -605,7 +770,7 @@ void WebDashboard::updateMdns(bool staConnected) {
     _mdnsStarted = false;
   }
 
-  if (MDNS.begin("piku")) {
+  if (MDNS.begin(WiFiConfig::HOSTNAME)) {
     MDNS.addService("http", "tcp", 80);
     _mdnsStarted = true;
     Serial.println("[WebDashboard] mDNS started: http://piku.local");
@@ -727,14 +892,71 @@ int WebDashboard::calculateSignalQuality(int rssi) const {
   return 2 * (rssi + 100);
 }
 
+void WebDashboard::addCoordinatorCors(const String& origin) {
+  _server.sendHeader("Access-Control-Allow-Origin",
+                     origin.length() > 0 ? origin : WiFiConfig::COORDINATOR_ORIGIN);
+  _server.sendHeader("Vary", "Origin");
+}
+
+void WebDashboard::addReadCorsIfAllowed() {
+  if (!_server.hasHeader("Origin") || _server.header("Origin").length() == 0) {
+    addCoordinatorCors();
+    return;
+  }
+
+  const String origin = _server.header("Origin");
+  if (coordinatorOriginAllowed(origin)) addCoordinatorCors(origin);
+}
+
+bool WebDashboard::coordinatorOriginAllowed(const String& origin) const {
+  if (origin == WiFiConfig::COORDINATOR_ORIGIN ||
+      origin == WiFiConfig::COORDINATOR_MDNS_ORIGIN) {
+    return true;
+  }
+
+  const IPAddress coordinatorIp = _coordinatorRegistrar.activeCoordinatorIp();
+  return static_cast<uint32_t>(coordinatorIp) != 0 &&
+         origin == String("http://") + coordinatorIp.toString();
+}
+
+bool WebDashboard::controlOriginAllowed() {
+  if (!_server.hasHeader("Origin")) {
+    return true;
+  }
+
+  const String origin = _server.header("Origin");
+  if (origin.length() == 0) {
+    return true;
+  }
+  if (coordinatorOriginAllowed(origin)) {
+    addCoordinatorCors(origin);
+    return true;
+  }
+  if (origin == "http://192.168.4.1" || origin == "http://192.168.10.21" ||
+      origin == "http://piku.local" ||
+      origin == String("http://") + WiFi.softAPIP().toString() ||
+      origin == String("http://") + WiFi.localIP().toString()) {
+    addCoordinatorCors(origin);
+    return true;
+  }
+
+  _server.send(403, "application/json", "{\"ok\":false,\"error\":\"origin_not_allowed\"}");
+  return false;
+}
+
 void WebDashboard::sendOk() {
   _server.send(200, "text/plain", "OK");
 }
 
 void WebDashboard::sendJson() {
   String json;
-  json.reserve(1152);
-  json = "{\"mode\":\"" + _data.controlMode + "\"" +
+  json.reserve(1248);
+  const String telemetryAge = _data.uptimeMs == 0
+      ? "null"
+      : String(millis() - _data.uptimeMs);
+  json = String("{\"node_id\":\"") + RobotConfig::NODE_ID + "\"" +
+         ",\"telemetry_age_ms\":" + telemetryAge +
+         ",\"mode\":\"" + _data.controlMode + "\"" +
          ",\"turnMode\":\"" + _data.turnMode + "\"" +
          ",\"distance\":" + jsonFloat(_data.frontDistance, 1) +
          ",\"distanceValid\":" + jsonBool(_data.distanceValid) +

@@ -92,6 +92,7 @@ void DashboardPublisher::publishSensorReadings(const String& servoPos,
   data.buzzerState = buzzerState;
   data.controlMode = controlMode;
   data.turnMode = turnMode;
+  data.uptimeMs = millis();
   if (controlMode == "MANUAL" && manualMotorDisplayState.length() > 0) {
     data.motorState = manualMotorDisplayState;
   } else {
